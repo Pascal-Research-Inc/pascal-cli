@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::api::Client;
-use crate::cli::{MarketsGetArgs, MarketsListArgs};
+use crate::cli::{MarketGetArgs, MarketListArgs};
 use crate::error::{Category, CliError};
 use crate::output::{Fields, Success};
 
@@ -39,7 +39,7 @@ fn with_description(mut market: Map<String, Value>) -> Map<String, Value> {
     market
 }
 
-pub async fn list(client: &Client, args: &MarketsListArgs) -> Result<Success, CliError> {
+pub async fn list(client: &Client, args: &MarketListArgs) -> Result<Success, CliError> {
     let fields = Fields::parse(&args.fields, FIELDS)?;
     let mut fetched = client
         .get::<Vec<Map<String, Value>>>("/api/v1/markets")
@@ -60,7 +60,7 @@ pub async fn list(client: &Client, args: &MarketsListArgs) -> Result<Success, Cl
     Ok(success)
 }
 
-pub async fn get(client: &Client, args: &MarketsGetArgs) -> Result<Success, CliError> {
+pub async fn get(client: &Client, args: &MarketGetArgs) -> Result<Success, CliError> {
     let fields = Fields::parse(&args.fields, FIELDS)?;
     let symbol = args.symbol.trim().to_ascii_uppercase();
     if !symbol.split_once('.').is_some_and(|(event, market)| {

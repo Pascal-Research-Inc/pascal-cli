@@ -25,6 +25,8 @@ jobs:
         uses: ./.github/actions/setup
       - name: Fmt
         run: cargo fmt --all -- --check
+      - name: Installer syntax
+        run: sh -n install.sh
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
@@ -40,3 +42,5 @@ jobs:
         uses: ./.github/actions/setup
       - name: Test
         run: cargo test --locked --verbose
+      - name: Installer tests
+        run: python3 -m unittest discover -s tests -p test_install.py

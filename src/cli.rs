@@ -10,7 +10,7 @@ use crate::output::{OUTPUT_ENV, OutputFormat};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "pascal-cli",
+    name = "pascal",
     version,
     about = "Trade on Pascal from the command line",
     arg_required_else_help = true
@@ -33,32 +33,32 @@ pub struct Cli {
 pub enum Command {
     /// Browse Pascal markets
     #[command(subcommand)]
-    Markets(MarketsCommand),
+    Market(MarketCommand),
 
     /// Show the CLI version; supports JSON output
     Version,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum MarketsCommand {
+pub enum MarketCommand {
     /// List unresolved markets in symbol order
     #[command(after_help = "Examples:
-  pascal-cli markets list --limit 5
-  pascal-cli markets list --fields symbol,mark_price,taker_fee_rate -o json
-  pascal-cli markets list --limit 1 --fields all -o json
+  pascal market list --limit 5
+  pascal market list --fields symbol,mark_price,taker_fee_rate -o json
+  pascal market list --limit 1 --fields all -o json
 
 Planned: search, book, trades, candles, filtering, and ordering.")]
-    List(MarketsListArgs),
+    List(MarketListArgs),
 
     /// Get one market by symbol, including resolved markets
     #[command(after_help = "Examples:
-  pascal-cli markets get EXAMPLE.ALICE
-  pascal-cli markets get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json")]
-    Get(MarketsGetArgs),
+  pascal market get EXAMPLE.ALICE
+  pascal market get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json")]
+    Get(MarketGetArgs),
 }
 
 #[derive(Debug, clap::Args)]
-pub struct MarketsListArgs {
+pub struct MarketListArgs {
     /// Maximum number of markets to display (applied after fetching)
     #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
@@ -72,7 +72,7 @@ pub struct MarketsListArgs {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct MarketsGetArgs {
+pub struct MarketGetArgs {
     /// Market symbol in EVENT.MARKET format, normalized to uppercase
     pub symbol: String,
 

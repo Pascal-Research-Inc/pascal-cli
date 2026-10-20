@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{Cli, Command, MarketsCommand};
+use crate::cli::{Cli, Command, MarketCommand};
 use crate::error::CliError;
 use crate::output::Success;
 
@@ -34,12 +34,12 @@ async fn run_at(cli: Cli, read_url: &str) -> Result<Success, CliError> {
         Command::Version => Ok(Success::new(
             json!({ "version": env!("CARGO_PKG_VERSION") }),
         )),
-        Command::Markets(command) => {
+        Command::Market(command) => {
             // Local commands, including the planned schema command, need no client.
             let client = Client::new(read_url, Duration::from_secs(cli.timeout))?;
             match command {
-                MarketsCommand::List(args) => markets::list(&client, &args).await,
-                MarketsCommand::Get(args) => markets::get(&client, &args).await,
+                MarketCommand::List(args) => markets::list(&client, &args).await,
+                MarketCommand::Get(args) => markets::get(&client, &args).await,
             }
         }
     }

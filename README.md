@@ -1,41 +1,71 @@
-# pascal-cli
+# Pascal CLI
 
 A command line tool for [Pascal](https://pascal.trade), designed for people and agents alike.
 
-Browse markets and retrieve full market details through Pascal's public API, with
-precise prices, field selection, and human-readable or structured JSON output.
-Market reads require no credentials. Use `version` to check your installation.
+Browse markets and retrieve full market details through Pascal's public API, with field selection, 
+and human-readable or structured JSON output. Market reads require no credentials.
+Use `version` to check your installation.
 
-## Run
+## Installation
 
-Install [Rust through rustup](https://rustup.rs); the toolchain is pinned in
-`rust-toolchain.toml`.
+### Binary download
+
+Install the latest release on macOS or Linux, on x86_64 or ARM64:
 
 ```sh
-cargo run -- --help
-cargo run -- markets list --limit 5
-cargo run -- markets list --limit 5 -o json
-cargo run -- markets list --limit 1 --fields all -o json
-cargo run -- markets get EXAMPLE.ALICE
+curl -fsSL https://github.com/Pascal-Research-Inc/pascal-cli/releases/latest/download/install.sh | sh
 ```
 
-Install from this checkout:
+The installer verifies the archive's SHA-256 checksum and installs `pascal` to
+`~/.local/bin`. Override the directory with `PASCAL_INSTALL_DIR`. Add it to your PATH:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+To pin a version:
+
+```sh
+curl -fsSL https://github.com/Pascal-Research-Inc/pascal-cli/releases/download/v0.1.0/install.sh | sh -s -- v0.1.0
+```
+
+Binary installation requires a published release. Use Cargo until the first release
+is available.
+
+### Cargo
+
+Requires Rust 1.97 or later. Install it through [rustup](https://rustup.rs), then
+install from GitHub:
+
+```sh
+cargo install --locked --git https://github.com/Pascal-Research-Inc/pascal-cli.git
+```
+
+Add `--tag v0.1.0` to pin the Cargo installation to a release.
+
+Or install from a local checkout:
 
 ```sh
 cargo install --locked --path .
-pascal-cli version
-pascal-cli markets list --limit 5
+```
+
+## Usage
+
+```sh
+pascal --help
+pascal version
+pascal market list --limit 5
+pascal market list --limit 5 -o json
+pascal market list --limit 1 --fields all -o json
+pascal market get EXAMPLE.ALICE
 ```
 
 `version` runs locally without making an API request. Examples use `EXAMPLE.ALICE`
-as a placeholder; replace it with a symbol returned by `markets list`.
-
-Downloadable release binaries and a `curl` installer are planned so users and
-agents can install without Rust.
+as a placeholder; replace it with a symbol returned by `market list`.
 
 ## Markets
 
-`markets list` fetches unresolved markets from `GET https://data.pascal.trade/api/v1/markets`
+`market list` fetches unresolved markets from `GET https://data.pascal.trade/api/v1/markets`
 and preserves the API's symbol order. `--limit` defaults to 20 and bounds displayed
 results; this endpoint returns the whole list, so the limit is applied locally.
 
@@ -59,7 +89,7 @@ By default, rows contain `symbol`, `market_description`, `mark_price`, `best_bid
 an agent whether the CLI omitted rows. The length of `data` gives the displayed count.
 Sequence numbers and timestamps are preserved as strings when provided by the API.
 
-`markets get <SYMBOL>` returns one market, including resolved markets. It uses the
+`market get <SYMBOL>` returns one market, including resolved markets. It uses the
 public, read-only `POST /api/v1/markets/search` endpoint with an exact symbol filter.
 Symbols are trimmed and normalized to uppercase. They must use `EVENT.MARKET` format
 with exactly one dot and nonempty parts; invalid formats return `USAGE` with exit
@@ -68,7 +98,7 @@ output displays its fields as key/value lines, with nested objects and arrays sh
 as compact JSON. A valid symbol with no matching market returns `SYMBOL_NOT_FOUND`
 with exit code 1. Freshness metadata accompanies the JSON result.
 
-For example, `markets get EXAMPLE.ALICE --fields symbol,mark_price,stats -o table`:
+For example, `market get EXAMPLE.ALICE --fields symbol,mark_price,stats -o table`:
 
 ```text
 symbol      EXAMPLE.ALICE
@@ -84,10 +114,10 @@ and resolution data supplied by the API. Both formats support every selectable
 field. List columns and detail lines follow the requested field order.
 
 ```sh
-pascal-cli markets list --fields symbol,mark_price,taker_fee_rate -o table
-pascal-cli markets list --limit 1 --fields all -o json
-pascal-cli markets get EXAMPLE.ALICE -o json
-pascal-cli markets get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json
+pascal market list --fields symbol,mark_price,taker_fee_rate -o table
+pascal market list --limit 1 --fields all -o json
+pascal market get EXAMPLE.ALICE -o json
+pascal market get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json
 ```
 
 Selectable fields are `symbol`, `market_description`, `mark_price`, `best_bid`,
@@ -112,14 +142,13 @@ Requests use Pascal's production API at `https://data.pascal.trade`.
 
 ## Planned features
 
-Future development includes downloadable binaries, command discovery, additional
-market data, account reads, streams, and trading:
+Future development includes command discovery, additional market data, account
+reads, streams, and trading:
 
 | Feature | Purpose |
 | --- | --- |
-| Binary releases | Install without Rust, with version pinning and checksums. |
 | `schema [COMMAND...]` | Offline descriptions of arguments, output fields, effects, and credentials. |
-| `markets search`, `book`, `trades`, `candles` | Filtered discovery and ordering, liquidity, and history. |
+| `market search`, `book`, `trades`, `candles` | Filtered discovery and ordering, liquidity, and history. |
 | `account show`, `positions`, `orders`, `fills`, `transfers`, `history`, `pnl` | Public account state, history, and summaries. |
 | `watch book`, `trades`, `candles`, `markets`, `account` | NDJSON streams bounded by duration or message count. |
 | `credentials import`, `status`, `remove` | Select an account and configure its delegated trading key. |
@@ -133,10 +162,10 @@ Choose explicitly with `-o json` or `-o table`; command-line flags override
 `PASCAL_CLI_OUTPUT`. The output flag works before or after the command.
 
 ```sh
-pascal-cli version -o table
+pascal version -o table
 # version  0.1.0
 
-pascal-cli version -o json
+pascal version -o json
 # {"ok":true,"data":{"version":"0.1.0"},"meta":{"schema_version":1}}
 ```
 
@@ -186,10 +215,21 @@ unknown fields.
 
 ## Development
 
+The Rust toolchain is pinned in `rust-toolchain.toml`. Run commands from a checkout
+without installing:
+
+```sh
+cargo run -- market list --limit 5
+```
+
+Run the checks:
+
 ```sh
 cargo fmt --all -- --check
+sh -n install.sh
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+python3 -m unittest discover -s tests -p test_install.py
 ```
 
 With [just](https://github.com/casey/just), run `just ci` for the same checks. The
@@ -199,8 +239,24 @@ They share a dependency cache, with cache writes restricted to `main` runs.
 Process tests run the actual binary and check stdout, stderr, response shapes, and
 exit codes. Shared-dispatch tests use a private local mock API and cover list/detail
 reads, field selection, exact values, missing symbols, error decoding, and request
-timeout.
+timeout. Installer tests use local archives and a stub downloader to check platform
+selection, version pinning, checksum verification, and download failures.
 
 Command definitions live in `src/cli.rs`, with handlers in `src/commands/`.
 The shared `commands::run` entry point returns structured data and metadata.
 `src/api.rs` handles HTTP requests and API responses; `src/output.rs` renders results.
+
+### Releases
+
+After committing and pushing the release changes, push a tag matching the package
+version in `Cargo.toml`:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The [Release workflow](.github/workflows/release.yml) tests and builds all four
+platforms, then publishes their archives, `SHA256SUMS`, and `install.sh` together.
+Tags with a prerelease suffix publish prereleases. To check builds without
+publishing, run the workflow manually against a branch from GitHub Actions.

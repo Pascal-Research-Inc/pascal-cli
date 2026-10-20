@@ -13,12 +13,8 @@ use crate::error::{Category, CliError};
 const MARKETS: &str = include_str!("../../tests/fixtures/markets.json");
 
 async fn run(server: &MockServer, args: &[&str]) -> Result<Value, CliError> {
-    let cli = Cli::try_parse_from(
-        ["pascal-cli", "markets"]
-            .into_iter()
-            .chain(args.iter().copied()),
-    )
-    .expect("parse command");
+    let cli = Cli::try_parse_from(["pascal", "market"].into_iter().chain(args.iter().copied()))
+        .expect("parse command");
     let success = super::run_at(cli, &server.uri()).await?;
     Ok(serde_json::to_value(success).expect("serialize response"))
 }

@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 
 fn run(args: &[&str], format: Option<&str>) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pascal-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pascal"));
     command
         .args(args)
         .env_remove("PASCAL_CLI_OUTPUT")
@@ -13,7 +13,7 @@ fn run(args: &[&str], format: Option<&str>) -> Output {
     if let Some(format) = format {
         command.env("PASCAL_CLI_OUTPUT", format);
     }
-    command.output().expect("run pascal-cli")
+    command.output().expect("run pascal")
 }
 
 fn response(output: &Output) -> Value {
@@ -55,17 +55,17 @@ fn invalid_input_returns_a_json_usage_error() {
     for args in [
         vec![],
         vec!["version", "--unknown"],
-        vec!["markets", "list", "--limit", "0"],
-        vec!["markets", "list", "--limit"],
-        vec!["markets", "lis"],
-        vec!["markets", "list", "--timeout", "0"],
+        vec!["market", "list", "--limit", "0"],
+        vec!["market", "list", "--limit"],
+        vec!["market", "lis"],
+        vec!["market", "list", "--timeout", "0"],
         vec!["version", "--read-url", "https://example.com"],
-        vec!["markets", "list", "--fields", "unknown"],
-        vec!["markets", "list", "--fields", "symbol,"],
-        vec!["markets", "get", "EXAMPLE.ALICE", "--fields", "all,symbol"],
-        vec!["markets", "get"],
-        vec!["markets", "get", " "],
-        vec!["markets", "get", "nope"],
+        vec!["market", "list", "--fields", "unknown"],
+        vec!["market", "list", "--fields", "symbol,"],
+        vec!["market", "get", "EXAMPLE.ALICE", "--fields", "all,symbol"],
+        vec!["market", "get"],
+        vec!["market", "get", " "],
+        vec!["market", "get", "nope"],
     ] {
         let output = run(&args, None);
         assert_eq!(output.status.code(), Some(2));
@@ -81,7 +81,7 @@ fn invalid_input_returns_a_json_usage_error() {
             !message.contains("Usage:") && !message.contains("tip:"),
             "{message}"
         );
-        if args == ["markets", "get"] {
+        if args == ["market", "get"] {
             assert!(message.contains("<SYMBOL>"), "{message}");
         }
     }
@@ -106,7 +106,7 @@ fn help_and_version_flags_return_text_successfully() {
         let output = run(&[flag], Some("json"));
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
-        assert!(String::from_utf8_lossy(&output.stdout).contains("pascal-cli"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("pascal"));
         assert!(serde_json::from_slice::<Value>(&output.stdout).is_err());
     }
 }
