@@ -65,13 +65,10 @@ impl Fields {
     }
 }
 
-/// Objects become key/value lines; arrays become tables with columns in data order.
+/// Wide tables fall back to vertical records; JSON output is unaffected.
 fn render_human(out: &mut impl Write, data: &Value) -> io::Result<()> {
     let table: Vec<Vec<String>> = match data {
-        Value::Object(object) if !object.is_empty() => object
-            .iter()
-            .map(|(key, value)| vec![key.clone(), cell(value)])
-            .collect(),
+        Value::Object(object) if !object.is_empty() => return write_details(out, object),
         Value::Array(rows) => {
             if rows.is_empty() {
                 return writeln!(out, "No results found.");
@@ -106,18 +103,55 @@ fn render_human(out: &mut impl Write, data: &Value) -> io::Result<()> {
         }
         value => return writeln!(out, "{}", cell(value)),
     };
-    write_table(out, &table)
-}
-
-fn write_table(out: &mut impl Write, rows: &[Vec<String>]) -> io::Result<()> {
-    let widths: Vec<_> = (0..rows[0].len())
+    let widths: Vec<_> = (0..table[0].len())
         .map(|column| {
-            rows.iter()
+            table
+                .iter()
                 .map(|row| row[column].chars().count())
                 .max()
                 .unwrap_or(0)
         })
         .collect();
+    // Keep human output readable without depending on terminal detection.
+    if widths.iter().sum::<usize>() + 2 * (widths.len() - 1) > 120
+        && let Value::Array(rows) = data
+        && rows.iter().all(Value::is_object)
+    {
+        for (index, row) in rows.iter().enumerate() {
+            if index > 0 {
+                writeln!(out)?;
+            }
+            if rows.len() > 1 {
+                writeln!(out, "[{}]", index + 1)?;
+            }
+            render_human(out, row)?;
+        }
+        return Ok(());
+    }
+    write_table(out, &table, &widths)
+}
+
+fn write_details(out: &mut impl Write, object: &Map<String, Value>) -> io::Result<()> {
+    let width = object
+        .keys()
+        .map(|key| key.chars().count())
+        .max()
+        .unwrap_or(0);
+    for (key, value) in object {
+        if value.is_object() || value.is_array() {
+            writeln!(out, "{key}:")?;
+            let json = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
+            for line in json.lines() {
+                writeln!(out, "  {line}")?;
+            }
+        } else {
+            writeln!(out, "{key:<width$}  {}", cell(value))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_table(out: &mut impl Write, rows: &[Vec<String>], widths: &[usize]) -> io::Result<()> {
     for row in rows {
         for (column, value) in row.iter().enumerate() {
             if column > 0 {
@@ -225,14 +259,40 @@ mod tests {
             (json!([{"a": "x"}, {"b": "y"}]), "A  B\nx  -\n-  y\n"),
             (json!(["x", 7]), "VALUE\nx\n7\n"),
             (json!([{"x": 1}, false]), "VALUE\n{\"x\":1}\nfalse\n"),
+            (json!([{"nested": {"a": 1}}]), "NESTED\n{\"a\":1}\n"),
             (json!(true), "true\n"),
             (
+                json!({"tags": ["Politics", "Elections"]}),
+                "tags:\n  [\n    \"Politics\",\n    \"Elections\"\n  ]\n",
+            ),
+            (
                 json!({"first": "hello\nworld", "nested": {"a": 1}, "missing": null}),
-                "first    hello world\nnested   {\"a\":1}\nmissing  -\n",
+                "first    hello world\nnested:\n  {\n    \"a\": 1\n  }\nmissing  -\n",
             ),
         ] {
             let mut output = Vec::new();
             render_human(&mut output, &data).expect("render human output");
+            assert_eq!(String::from_utf8(output).expect("UTF-8 output"), expected);
+        }
+    }
+
+    #[test]
+    fn wide_lists_use_details_without_losing_values_or_record_boundaries() {
+        let long_value = "x".repeat(121);
+        let row = json!({"symbol": "EXAMPLE.ALICE", "nested": {"value": long_value}});
+        let details = format!(
+            "symbol  EXAMPLE.ALICE\nnested:\n  {{\n    \"value\": \"{long_value}\"\n  }}\n"
+        );
+        for (data, expected) in [
+            (json!([row]), details.clone()),
+            (json!([row, row]), format!("[1]\n{details}\n[2]\n{details}")),
+            (
+                json!([{"value": long_value}]),
+                format!("value  {long_value}\n"),
+            ),
+        ] {
+            let mut output = Vec::new();
+            render_human(&mut output, &data).expect("render wide list");
             assert_eq!(String::from_utf8(output).expect("UTF-8 output"), expected);
         }
     }

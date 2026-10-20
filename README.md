@@ -56,7 +56,7 @@ pascal --help
 pascal version
 pascal market list --limit 5
 pascal market list --limit 5 -o json
-pascal market list --limit 1 --fields all -o json
+pascal market list --limit 1 --fields all
 pascal market get EXAMPLE.ALICE
 ```
 
@@ -95,7 +95,7 @@ Symbols are trimmed and normalized to uppercase. They must use `EVENT.MARKET` fo
 with exactly one dot and nonempty parts; invalid formats return `USAGE` with exit
 code 2 before any request. By default, `data` contains the full market object. Human
 output displays its fields as key/value lines, with nested objects and arrays shown
-as compact JSON. A valid symbol with no matching market returns `SYMBOL_NOT_FOUND`
+as indented JSON. A valid symbol with no matching market returns `SYMBOL_NOT_FOUND`
 with exit code 1. Freshness metadata accompanies the JSON result.
 
 For example, `market get EXAMPLE.ALICE --fields symbol,mark_price,stats -o table`:
@@ -103,7 +103,12 @@ For example, `market get EXAMPLE.ALICE --fields symbol,mark_price,stats -o table
 ```text
 symbol      EXAMPLE.ALICE
 mark_price  0.615000
-stats       {"all_time":{"taker_buy_volume":"1200"}}
+stats:
+  {
+    "all_time": {
+      "taker_buy_volume": "1200"
+    }
+  }
 ```
 
 ### Field selection
@@ -119,16 +124,6 @@ pascal market list --limit 1 --fields all -o json
 pascal market get EXAMPLE.ALICE -o json
 pascal market get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json
 ```
-
-Selectable fields are `symbol`, `market_description`, `mark_price`, `best_bid`,
-`best_ask`, `taker_fee_rate`, `maker_rebate_share`, `tick_size_min`, `tick_sig_figs`,
-`display_attributes`, `listing_ts_ms`, `rules_url`, `stats`, `open_interest`,
-`long_interest`, `short_interest`, and `resolution`. Nested objects are returned
-intact; nested paths are not selectors. `market_description` is a convenience alias
-for `display_attributes.market_description`.
-
-Tables size columns to their contents, so `--fields all` can produce output wider
-than the terminal. Use a smaller field selection or `-o json` for large responses.
 
 Selection leaves metadata intact; duplicate names are ignored. Empty or unknown
 names, and combining `all` with other names, produce a usage error before any API
@@ -177,10 +172,11 @@ Notes and diagnostics use stderr.
 JSON usage errors use a concise, single-line message, preserving required argument
 names. In table mode, usage errors use clap's help and suggestions on stderr.
 
-Human-readable output displays arrays of objects as tables and single objects
-as key/value lines. Table columns include keys from every row, with missing values
-shown as `-`. Nested values use compact JSON. Arrays of scalar or mixed values use
-a single `VALUE` column.
+Human-readable output displays arrays of objects as tables, falling back to vertical
+records when a table would exceed 120 characters. Single objects use key/value lines.
+Table columns include keys from every row, with missing values shown as `-`. Nested
+values use compact JSON in tables and indented JSON in vertical layouts. Arrays of
+scalar or mixed values use a single `VALUE` column.
 
 API errors preserve Pascal's `code` and `message`. Transport failures use `TIMEOUT` or
 `NETWORK_ERROR`. Invalid JSON or response shapes use `INVALID_RESPONSE`; responses
