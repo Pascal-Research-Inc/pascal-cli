@@ -1,0 +1,16 @@
+/target/
+.DS_Store
+.idea/
+.vscode/
+.claude/
+.codex/
+.cursor/
+CLAUDE.local.md
+/docs/PLAN.md
+
+# Credentials and local configuration
+.env
+.env.*
+id.json
+*keypair*.json
+*.key

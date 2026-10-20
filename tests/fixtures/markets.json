@@ -1,0 +1,29 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "symbol": "EXAMPLE.ALICE",
+      "display_attributes": { "event_description": "Example election", "market_description": "Alice" },
+      "mark_price": "0.615000",
+      "best_bid": "0.610000",
+      "best_ask": "0.620000",
+      "taker_fee_rate": "0.020000",
+      "maker_rebate_share": "0.500000",
+      "tick_size_min": "0.010000",
+      "tick_sig_figs": 2,
+      "long_interest": "1200",
+      "short_interest": "900",
+      "rules_url": "https://example.com/rules.md",
+      "stats": { "all_time": { "taker_buy_volume": "9007199254740993" } }
+    },
+    {
+      "symbol": "EXAMPLE.BOB",
+      "display_attributes": { "market_description": "Bob" },
+      "mark_price": "0.380000",
+      "best_bid": "0.375000"
+    }
+  ],
+  "seq": "9007199254740993",
+  "state_time_ms": "1791900000000",
+  "server_time_ms": "1791900000010"
+}

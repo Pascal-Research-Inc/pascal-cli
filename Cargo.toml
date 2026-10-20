@@ -1,0 +1,33 @@
+[package]
+name = "pascal-cli"
+description = "Command line tool for trading on Pascal"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+repository = "https://github.com/Pascal-Research-Inc/pascal-cli"
+publish = false
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive", "env", "wrap_help"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "json"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.53.2", features = ["rt", "macros", "time"] }
+
+[dev-dependencies]
+wiremock = "0.6.5"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+float_arithmetic = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

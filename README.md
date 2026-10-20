@@ -1,0 +1,206 @@
+# pascal-cli
+
+A command line tool for [Pascal](https://pascal.trade), designed for people and agents alike.
+
+Browse markets and retrieve full market details through Pascal's public API, with
+precise prices, field selection, and human-readable or structured JSON output.
+Market reads require no credentials. Use `version` to check your installation.
+
+## Run
+
+Install [Rust through rustup](https://rustup.rs); the toolchain is pinned in
+`rust-toolchain.toml`.
+
+```sh
+cargo run -- --help
+cargo run -- markets list --limit 5
+cargo run -- markets list --limit 5 -o json
+cargo run -- markets list --limit 1 --fields all -o json
+cargo run -- markets get EXAMPLE.ALICE
+```
+
+Install from this checkout:
+
+```sh
+cargo install --locked --path .
+pascal-cli version
+pascal-cli markets list --limit 5
+```
+
+`version` runs locally without making an API request. Examples use `EXAMPLE.ALICE`
+as a placeholder; replace it with a symbol returned by `markets list`.
+
+Downloadable release binaries and a `curl` installer are planned so users and
+agents can install without Rust.
+
+## Markets
+
+`markets list` fetches unresolved markets from `GET https://data.pascal.trade/api/v1/markets`
+and preserves the API's symbol order. `--limit` defaults to 20 and bounds displayed
+results; this endpoint returns the whole list, so the limit is applied locally.
+
+Example table output:
+
+```text
+SYMBOL         MARK PRICE  BEST BID  BEST ASK  MARKET DESCRIPTION
+EXAMPLE.ALICE  0.615000    0.610000  0.620000  Alice
+EXAMPLE.BOB    0.380000    0.375000  -         Bob
+```
+
+By default, rows contain `symbol`, `market_description`, `mark_price`, `best_bid`, and
+`best_ask`. Prices are exact USD strings per contract. Missing selected values are
+`null` in JSON and display as `-` in tables. The CLI does no floating-point arithmetic.
+
+```json
+{"ok":true,"data":[{"symbol":"EXAMPLE.ALICE","market_description":"Alice","mark_price":"0.615000","best_bid":"0.610000","best_ask":"0.620000"}],"meta":{"schema_version":1,"seq":"9007199254740993","state_time_ms":"1791900000000","server_time_ms":"1791900000010","total":2,"truncated":true}}
+```
+
+`meta.total` is the number returned by the API before limiting, and `truncated` tells
+an agent whether the CLI omitted rows. The length of `data` gives the displayed count.
+Sequence numbers and timestamps are preserved as strings when provided by the API.
+
+`markets get <SYMBOL>` returns one market, including resolved markets. It uses the
+public, read-only `POST /api/v1/markets/search` endpoint with an exact symbol filter.
+Symbols are trimmed and normalized to uppercase. They must use `EVENT.MARKET` format
+with exactly one dot and nonempty parts; invalid formats return `USAGE` with exit
+code 2 before any request. By default, `data` contains the full market object. Human
+output displays its fields as key/value lines, with nested objects and arrays shown
+as compact JSON. A valid symbol with no matching market returns `SYMBOL_NOT_FOUND`
+with exit code 1. Freshness metadata accompanies the JSON result.
+
+For example, `markets get EXAMPLE.ALICE --fields symbol,mark_price,stats -o table`:
+
+```text
+symbol      EXAMPLE.ALICE
+mark_price  0.615000
+stats       {"all_time":{"taker_buy_volume":"1200"}}
+```
+
+### Field selection
+
+Use `--fields` on either command to select comma-separated top-level fields.
+`--fields all` returns full details, including nested display attributes, statistics,
+and resolution data supplied by the API. Both formats support every selectable
+field. List columns and detail lines follow the requested field order.
+
+```sh
+pascal-cli markets list --fields symbol,mark_price,taker_fee_rate -o table
+pascal-cli markets list --limit 1 --fields all -o json
+pascal-cli markets get EXAMPLE.ALICE -o json
+pascal-cli markets get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json
+```
+
+Selectable fields are `symbol`, `market_description`, `mark_price`, `best_bid`,
+`best_ask`, `taker_fee_rate`, `maker_rebate_share`, `tick_size_min`, `tick_sig_figs`,
+`display_attributes`, `listing_ts_ms`, `rules_url`, `stats`, `open_interest`,
+`long_interest`, `short_interest`, and `resolution`. Nested objects are returned
+intact; nested paths are not selectors. `market_description` is a convenience alias
+for `display_attributes.market_description`.
+
+Tables size columns to their contents, so `--fields all` can produce output wider
+than the terminal. Use a smaller field selection or `-o json` for large responses.
+
+Selection leaves metadata intact; duplicate names are ignored. Empty or unknown
+names, and combining `all` with other names, produce a usage error before any API
+request. `all` preserves the API's fields and omissions, including new fields,
+while selected missing fields become `null`. Fields and limits shape the local
+output; they do not reduce the list endpoint's response size.
+
+Requests default to a 15-second timeout covering connection and response body reads.
+Override with `--timeout` or `PASCAL_CLI_TIMEOUT`. Requests are not automatically retried.
+Requests use Pascal's production API at `https://data.pascal.trade`.
+
+## Planned features
+
+Future development includes downloadable binaries, command discovery, additional
+market data, account reads, streams, and trading:
+
+| Feature | Purpose |
+| --- | --- |
+| Binary releases | Install without Rust, with version pinning and checksums. |
+| `schema [COMMAND...]` | Offline descriptions of arguments, output fields, effects, and credentials. |
+| `markets search`, `book`, `trades`, `candles` | Filtered discovery and ordering, liquidity, and history. |
+| `account show`, `positions`, `orders`, `fills`, `transfers`, `history`, `pnl` | Public account state, history, and summaries. |
+| `watch book`, `trades`, `candles`, `markets`, `account` | NDJSON streams bounded by duration or message count. |
+| `credentials import`, `status`, `remove` | Select an account and configure its delegated trading key. |
+| `orders place`, `replace`, `cancel` | Signed requests with order identifiers and outcome reconciliation. |
+| `mcp` | Local MCP server exposing the same commands, starting with public reads. |
+
+## Output contract
+
+Output defaults to human-readable `table` format on a terminal and JSON when piped.
+Choose explicitly with `-o json` or `-o table`; command-line flags override
+`PASCAL_CLI_OUTPUT`. The output flag works before or after the command.
+
+```sh
+pascal-cli version -o table
+# version  0.1.0
+
+pascal-cli version -o json
+# {"ok":true,"data":{"version":"0.1.0"},"meta":{"schema_version":1}}
+```
+
+JSON mode writes one compact response followed by a newline to stdout. Failures use
+`{"ok":false,"error":{"category":"validation","code":"USAGE","message":"unexpected argument '--unknown' found"}}`.
+Categories provide stable failure groups; codes identify specific failures.
+Messages are for people and may change.
+Notes and diagnostics use stderr.
+JSON usage errors use a concise, single-line message, preserving required argument
+names. In table mode, usage errors use clap's help and suggestions on stderr.
+
+Human-readable output displays arrays of objects as tables and single objects
+as key/value lines. Table columns include keys from every row, with missing values
+shown as `-`. Nested values use compact JSON. Arrays of scalar or mixed values use
+a single `VALUE` column.
+
+API errors preserve Pascal's `code` and `message`. Transport failures use `TIMEOUT` or
+`NETWORK_ERROR`. Invalid JSON or response shapes use `INVALID_RESPONSE`; responses
+without a usable API error fall back to `HTTP_<status>`, such as `HTTP_429`.
+
+| Category | Examples | Handling |
+| --- | --- | --- |
+| `validation` | `USAGE`, `INVALID_JSON`, `INVALID_REQUEST` | Correct the input or request. |
+| `not_found` | `SYMBOL_NOT_FOUND` | Check the symbol. |
+| `rate_limit` | `RATE_LIMITED`, HTTP 429 | Slow down before retrying. |
+| `network` | Transport `TIMEOUT`, `NETWORK_ERROR` | Consider a bounded retry for reads. |
+| `unavailable` | `NOT_READY`, `BACKPRESSURE`, `HISTORY_NOT_READY`, API `TIMEOUT`, `BAD_GATEWAY`, `SERVICE_UNAVAILABLE`, HTTP 502/503/504 | Retry reads after a delay. |
+| `api` | Unknown API errors, `INVALID_RESPONSE`, other HTTP errors | Inspect the code and message. |
+| `io` | `OUTPUT_FAILED` | Address the output failure. |
+| `internal` | `HTTP_CLIENT` | Investigate the local failure. |
+
+Known API codes determine the category. For unknown codes, HTTP 429 maps to
+`rate_limit`, HTTP 502/503/504 to `unavailable`, and other statuses to `api`.
+The original code and message are preserved in every case. Categories describe
+failures; they do not guarantee that repeating an operation is safe.
+
+`--help` and `--version` always print text and exit successfully. Use the `version`
+command for structured version information. Ordinary commands do not prompt.
+
+Exit codes are `0` for success, `1` for command or output failure, and `2` for invalid
+invocation. A closed output pipe exits quietly. If stdout fails for another reason,
+the CLI exits nonzero and attempts to report the error on stderr.
+
+`meta.schema_version` identifies the JSON output contract. Breaking changes increment
+it; additive fields may be introduced within a version. Consumers should tolerate
+unknown fields.
+
+## Development
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+With [just](https://github.com/casey/just), run `just ci` for the same checks. The
+[Fast workflow](.github/workflows/fast.yml) runs separate lint and test jobs for pull
+requests, pushes to `main`, and merge queues. Both jobs use the pinned Rust toolchain.
+They share a dependency cache, with cache writes restricted to `main` runs.
+Process tests run the actual binary and check stdout, stderr, response shapes, and
+exit codes. Shared-dispatch tests use a private local mock API and cover list/detail
+reads, field selection, exact values, missing symbols, error decoding, and request
+timeout.
+
+Command definitions live in `src/cli.rs`, with handlers in `src/commands/`.
+The shared `commands::run` entry point returns structured data and metadata.
+`src/api.rs` handles HTTP requests and API responses; `src/output.rs` renders results.
