@@ -55,6 +55,7 @@ cargo install --locked --path .
 pascal --help
 pascal version
 pascal market list --limit 5
+pascal market list --sort symbol
 pascal market list --limit 5 -o json
 pascal market list --limit 1 --fields all
 pascal market get EXAMPLE.ALICE
@@ -66,23 +67,30 @@ as a placeholder; replace it with a symbol returned by `market list`.
 ## Markets
 
 `market list` fetches unresolved markets from `GET https://data.pascal.trade/api/v1/markets`
-and preserves the API's symbol order. `--limit` defaults to 20 and bounds displayed
-results; this endpoint returns the whole list, so the limit is applied locally.
+and ranks them by rolling 24-hour contract volume, highest first, with symbols
+ascending to break ties. Use `--sort symbol` for alphabetical order. `--limit`
+defaults to 20 and bounds displayed results; this endpoint returns the whole list,
+so sorting and limiting happen locally, in that order.
 
 Example table output:
 
 ```text
-SYMBOL         MARK PRICE  BEST BID  BEST ASK  MARKET DESCRIPTION
-EXAMPLE.ALICE  0.615000    0.610000  0.620000  Alice
-EXAMPLE.BOB    0.380000    0.375000  -         Bob
+SYMBOL         EVENT DESCRIPTION  MARKET DESCRIPTION  MARK PRICE  BEST BID  BEST ASK  VOLUME 24H
+EXAMPLE.ALICE  Example election   Alice               0.615000    0.610000  0.620000  210
+EXAMPLE.BOB    Example election   Bob                 0.380000    0.375000  -         14
 ```
 
-By default, rows contain `symbol`, `market_description`, `mark_price`, `best_bid`, and
-`best_ask`. Prices are exact USD strings per contract. Missing selected values are
-`null` in JSON and display as `-` in tables. The CLI does no floating-point arithmetic.
+By default, rows contain `symbol`, `event_description`, `market_description`,
+`mark_price`, `best_bid`, `best_ask`, and `volume_24h`. Prices are exact USD
+strings per contract. Missing selected values are `null` in JSON and display as `-`
+in human output. The CLI does no floating-point arithmetic.
+
+`volume_24h` is the sum of taker buy and sell contract volumes in `stats.last_24h`,
+counting each trade once. It is an exact integer string, rather than a USD amount.
+Unavailable volume is `null` in JSON and sorts after known volumes, including zero.
 
 ```json
-{"ok":true,"data":[{"symbol":"EXAMPLE.ALICE","market_description":"Alice","mark_price":"0.615000","best_bid":"0.610000","best_ask":"0.620000"}],"meta":{"schema_version":1,"seq":"9007199254740993","state_time_ms":"1791900000000","server_time_ms":"1791900000010","total":2,"truncated":true}}
+{"ok":true,"data":[{"symbol":"EXAMPLE.ALICE","event_description":"Example election","market_description":"Alice","mark_price":"0.615000","best_bid":"0.610000","best_ask":"0.620000","volume_24h":"210"}],"meta":{"schema_version":1,"seq":"9007199254740993","state_time_ms":"1791900000000","server_time_ms":"1791900000010","total":2,"truncated":true}}
 ```
 
 `meta.total` is the number returned by the API before limiting, and `truncated` tells
@@ -117,6 +125,10 @@ Use `--fields` on either command to select comma-separated top-level fields.
 `--fields all` returns full details, including nested display attributes, statistics,
 and resolution data supplied by the API. Both formats support every selectable
 field. List columns and detail lines follow the requested field order.
+
+`event_description` and `market_description` copy the corresponding fields from
+`display_attributes`. These and the calculated `volume_24h` field are available
+on both list and get, including with `--fields all`.
 
 ```sh
 pascal market list --fields symbol,mark_price,taker_fee_rate -o table
@@ -235,8 +247,9 @@ They share a dependency cache, with cache writes restricted to `main` runs.
 Process tests run the actual binary and check stdout, stderr, response shapes, and
 exit codes. Shared-dispatch tests use a private local mock API and cover list/detail
 reads, field selection, exact values, missing symbols, error decoding, and request
-timeout. Installer tests use local archives and a stub downloader to check platform
-selection, version pinning, checksum verification, and download failures.
+timeout. Ordering tests cover exact volume sums, ties, unavailable statistics, and
+sorting before the limit. Installer tests use local archives and a stub downloader
+to check platform selection, version pinning, checksum verification, and download failures.
 
 Command definitions live in `src/cli.rs`, with handlers in `src/commands/`.
 The shared `commands::run` entry point returns structured data and metadata.

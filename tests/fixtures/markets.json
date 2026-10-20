@@ -14,13 +14,17 @@
       "long_interest": "1200",
       "short_interest": "900",
       "rules_url": "https://example.com/rules.md",
-      "stats": { "all_time": { "taker_buy_volume": "9007199254740993" } }
+      "stats": {
+        "last_24h": { "taker_buy_volume": "120", "taker_sell_volume": "90" },
+        "all_time": { "taker_buy_volume": "9007199254740993" }
+      }
     },
     {
       "symbol": "EXAMPLE.BOB",
-      "display_attributes": { "market_description": "Bob" },
+      "display_attributes": { "event_description": "Example election", "market_description": "Bob" },
       "mark_price": "0.380000",
-      "best_bid": "0.375000"
+      "best_bid": "0.375000",
+      "stats": { "last_24h": { "taker_buy_volume": "10", "taker_sell_volume": "4" } }
     }
   ],
   "seq": "9007199254740993",

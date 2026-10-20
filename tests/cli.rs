@@ -56,6 +56,7 @@ fn invalid_input_returns_a_json_usage_error() {
         vec![],
         vec!["version", "--unknown"],
         vec!["market", "list", "--limit", "0"],
+        vec!["market", "list", "--sort", "unknown"],
         vec!["market", "list", "--limit"],
         vec!["market", "lis"],
         vec!["market", "list", "--timeout", "0"],

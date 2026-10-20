@@ -41,13 +41,14 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum MarketCommand {
-    /// List unresolved markets in symbol order
+    /// List unresolved markets, ranked by 24-hour volume by default
     #[command(after_help = "Examples:
   pascal market list --limit 5
+  pascal market list --sort symbol
   pascal market list --fields symbol,mark_price,taker_fee_rate -o json
   pascal market list --limit 1 --fields all -o json
 
-Planned: search, book, trades, candles, filtering, and ordering.")]
+Planned: search, book, trades, candles, and filtering.")]
     List(MarketListArgs),
 
     /// Get one market by symbol, including resolved markets
@@ -63,12 +64,24 @@ pub struct MarketListArgs {
     #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: u32,
 
+    /// Market ordering; volume ranks by rolling 24-hour contracts traded
+    #[arg(long, value_enum, default_value = "volume")]
+    pub sort: MarketSort,
+
     /// Comma-separated top-level fields, or 'all' for full details
     #[arg(
         long,
-        default_value = "symbol,mark_price,best_bid,best_ask,market_description"
+        default_value = "symbol,event_description,market_description,mark_price,best_bid,best_ask,volume_24h"
     )]
     pub fields: String,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum MarketSort {
+    /// Highest 24-hour contract volume first, then symbol ascending
+    Volume,
+    /// Symbol ascending
+    Symbol,
 }
 
 #[derive(Debug, clap::Args)]

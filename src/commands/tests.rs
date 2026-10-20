@@ -38,9 +38,11 @@ async fn list_preserves_exact_values_limits_and_freshness() {
         .expect("list markets");
     assert_eq!(value["ok"], true);
     assert_eq!(value["data"].as_array().expect("rows").len(), 1);
-    assert_eq!(value["data"][0].as_object().expect("market").len(), 5);
+    assert_eq!(value["data"][0].as_object().expect("market").len(), 7);
     assert_eq!(value["data"][0]["symbol"], "EXAMPLE.ALICE");
     assert_eq!(value["data"][0]["mark_price"], "0.615000");
+    assert_eq!(value["data"][0]["event_description"], "Example election");
+    assert_eq!(value["data"][0]["volume_24h"], "210");
     assert_eq!(
         value["meta"],
         json!({
@@ -50,6 +52,77 @@ async fn list_preserves_exact_values_limits_and_freshness() {
             "server_time_ms": "1791900000010",
             "total": 2, "truncated": true
         })
+    );
+}
+
+#[tokio::test]
+async fn list_sorts_exact_volume_before_limiting_with_symbol_ties_and_missing_stats_last() {
+    let server = MockServer::start().await;
+    let market = |symbol, buy, sell| {
+        json!({
+            "symbol": symbol,
+            "stats": {"last_24h": {"taker_buy_volume": buy, "taker_sell_volume": sell}}
+        })
+    };
+    let payload = json!({"status": "success", "data": [
+        {"symbol": "EXAMPLE.MISSING"},
+        market("EXAMPLE.SMALL", "9", "0"),
+        market("EXAMPLE.TIE_B", "10", "0"),
+        market("EXAMPLE.BIG_B", "18446744073709551615", "18446744073709551614"),
+        market("EXAMPLE.TIE_A", "4", "6"),
+        market("EXAMPLE.BIG_A", "18446744073709551615", "18446744073709551615"),
+        market("EXAMPLE.ZERO", "0", "0")
+    ]});
+    Mock::given(method("GET"))
+        .and(path("/api/v1/markets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(payload))
+        .expect(3)
+        .mount(&server)
+        .await;
+
+    let value = run(&server, &["list", "--fields", "symbol,volume_24h"])
+        .await
+        .expect("rank all markets");
+    assert_eq!(
+        value["data"],
+        json!([
+            {"symbol": "EXAMPLE.BIG_A", "volume_24h": "36893488147419103230"},
+            {"symbol": "EXAMPLE.BIG_B", "volume_24h": "36893488147419103229"},
+            {"symbol": "EXAMPLE.TIE_A", "volume_24h": "10"},
+            {"symbol": "EXAMPLE.TIE_B", "volume_24h": "10"},
+            {"symbol": "EXAMPLE.SMALL", "volume_24h": "9"},
+            {"symbol": "EXAMPLE.ZERO", "volume_24h": "0"},
+            {"symbol": "EXAMPLE.MISSING", "volume_24h": null}
+        ])
+    );
+
+    let value = run(&server, &["list", "--limit", "1", "--fields", "symbol"])
+        .await
+        .expect("limit after ranking with volume omitted from output");
+    assert_eq!(value["data"], json!([{"symbol": "EXAMPLE.BIG_A"}]));
+    assert_eq!(value["meta"]["total"], 7);
+    assert_eq!(value["meta"]["truncated"], true);
+
+    let value = run(&server, &["list", "--sort", "symbol", "--fields", "symbol"])
+        .await
+        .expect("alphabetical order");
+    let symbols: Vec<_> = value["data"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| row["symbol"].as_str().expect("symbol"))
+        .collect();
+    assert_eq!(
+        symbols,
+        [
+            "EXAMPLE.BIG_A",
+            "EXAMPLE.BIG_B",
+            "EXAMPLE.MISSING",
+            "EXAMPLE.SMALL",
+            "EXAMPLE.TIE_A",
+            "EXAMPLE.TIE_B",
+            "EXAMPLE.ZERO"
+        ]
     );
 }
 
@@ -98,8 +171,12 @@ async fn fields_select_values_and_all_retains_full_details() {
         .await
         .expect("all fields");
     let mut expected = payload["data"].clone();
+    expected[0]["event_description"] = json!("Example election");
     expected[0]["market_description"] = json!("Alice");
+    expected[0]["volume_24h"] = json!("210");
+    expected[1]["event_description"] = Value::Null;
     expected[1]["market_description"] = Value::Null;
+    expected[1]["volume_24h"] = json!("14");
     assert_eq!(value["data"], expected);
     assert_eq!(value["meta"]["truncated"], false);
 }
@@ -123,7 +200,9 @@ async fn get_searches_exact_symbols_including_resolved_markets() {
         .await
         .expect("get market");
     let mut expected = payload["data"][0].clone();
+    expected["event_description"] = json!("Example election");
     expected["market_description"] = json!("Alice");
+    expected["volume_24h"] = json!("210");
     assert_eq!(value["data"], expected);
     assert_eq!(value["meta"]["seq"], "9007199254740993");
 
