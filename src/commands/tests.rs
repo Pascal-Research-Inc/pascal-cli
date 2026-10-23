@@ -155,7 +155,7 @@ fn validate_response(name: &str, response: &Value) {
         .iter()
         .find(|c| c.command == name)
         .expect("command");
-    let validator = jsonschema::validator_for(&command.response).expect("valid response schema");
+    let validator = jsonschema::validator_for(&catalog.data.success).expect("success envelope");
     validator
         .validate(response)
         .expect("response conforms to published schema");

@@ -25,6 +25,12 @@ impl<T> Success<T> {
             meta: Meta::default(),
         }
     }
+
+    pub fn fetched(fetched: crate::api::Fetched<T>) -> Self {
+        let mut result = Self::new(fetched.data);
+        result.meta.freshness = fetched.freshness;
+        result
+    }
 }
 
 /// Response metadata. Freshness values retain the API's exact string encoding.

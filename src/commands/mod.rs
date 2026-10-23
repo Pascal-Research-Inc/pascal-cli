@@ -1,5 +1,6 @@
 //! Shared command dispatch returning typed results without presentation.
 
+pub mod accounts;
 pub mod markets;
 pub mod schema;
 
@@ -12,7 +13,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{Cli, Command, MarketCommand};
+use crate::cli::{AccountCommand, Cli, Command, MarketCommand};
 use crate::error::CliError;
 use crate::response::{SCHEMA_VERSION, Success};
 
@@ -31,6 +32,12 @@ pub type VersionResult = Success<Version>;
 pub enum CommandResult {
     MarketList(markets::ListResult),
     MarketGet(Box<markets::GetResult>),
+    MarketBook(Box<markets::BookResult>),
+    MarketTrades(Box<markets::TradesResult>),
+    MarketCandles(markets::CandlesResult),
+    AccountGet(Box<accounts::GetResult>),
+    AccountFills(Box<accounts::FillsResult>),
+    AccountTransfers(Box<accounts::TransfersResult>),
     Version(VersionResult),
     Schema(Box<Success<schema::Catalog>>),
 }
@@ -50,11 +57,47 @@ async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
             version: env!("CARGO_PKG_VERSION").into(),
             schema_version: SCHEMA_VERSION,
         }))),
-        Command::Market(MarketCommand::List(params)) => markets::list(&client()?, params)
-            .await
-            .map(CommandResult::MarketList),
-        Command::Market(MarketCommand::Get(params)) => markets::get(&client()?, params)
-            .await
-            .map(|result| CommandResult::MarketGet(Box::new(result))),
+        Command::Mcp => Err(CliError::usage("mcp is a stdio service")),
+        Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command).await,
+    }
+}
+
+/// The CLI and MCP both dispatch through these same typed operations.
+pub async fn execute(client: &Client, command: &Command) -> Result<CommandResult, CliError> {
+    match command {
+        Command::Market(command) => match command {
+            MarketCommand::List(p) => markets::list(client, p)
+                .await
+                .map(CommandResult::MarketList),
+            MarketCommand::Get(p) => markets::get(client, p)
+                .await
+                .map(|r| CommandResult::MarketGet(Box::new(r))),
+            MarketCommand::Search(p) => markets::search(client, p)
+                .await
+                .map(CommandResult::MarketList),
+            MarketCommand::Book(p) => markets::book(client, p)
+                .await
+                .map(|r| CommandResult::MarketBook(Box::new(r))),
+            MarketCommand::Trades(p) => markets::trades(client, p)
+                .await
+                .map(|r| CommandResult::MarketTrades(Box::new(r))),
+            MarketCommand::Candles(p) => markets::candles(client, p)
+                .await
+                .map(CommandResult::MarketCandles),
+        },
+        Command::Account(command) => match command {
+            AccountCommand::Get(p) => accounts::get(client, p)
+                .await
+                .map(|r| CommandResult::AccountGet(Box::new(r))),
+            AccountCommand::Fills(p) => accounts::fills(client, p)
+                .await
+                .map(|r| CommandResult::AccountFills(Box::new(r))),
+            AccountCommand::Transfers(p) => accounts::transfers(client, p)
+                .await
+                .map(|r| CommandResult::AccountTransfers(Box::new(r))),
+        },
+        Command::Schema(_) | Command::Version | Command::Mcp => {
+            Err(CliError::usage("expected a read operation"))
+        }
     }
 }

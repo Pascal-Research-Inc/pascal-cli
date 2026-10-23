@@ -1,0 +1,311 @@
+{
+  "markets": {
+    "status": "success",
+    "data": [
+      {
+        "symbol": "SIM_EVENT_1.MARKET_1",
+        "taker_fee_rate": "0.001000",
+        "maker_rebate_share": "0.500000",
+        "tick_size_min": "0.010000",
+        "tick_sig_figs": 2,
+        "display_attributes": {
+          "event_description": "API documentation sample market",
+          "expected_resolution_time_ms": "1735000000000",
+          "market_description": "Yes",
+          "reverse_description": "No",
+          "sort_order": "SYMBOL_ASC",
+          "tags": [
+            "Docs"
+          ],
+          "topic": {
+            "id": "docs",
+            "description": "Documentation examples"
+          }
+        },
+        "listing_ts_ms": "1731536000000",
+        "rules_url": "https://sample-rules-url.com/events/SIM_EVENT_1/SIM_EVENT_1.MARKET_1.md",
+        "stats": {
+          "last_24h": {
+            "mark_price_start": "0.520000",
+            "taker_buy_volume": "120",
+            "taker_sell_volume": "90",
+            "taker_buy_volume_notional": "64.800000",
+            "taker_sell_volume_notional": "48.600000",
+            "taker_buy_trade_count": "18",
+            "taker_sell_trade_count": "14",
+            "window_end_ts_ms_exclusive": "1731535980000"
+          },
+          "all_time": {
+            "taker_buy_volume": "1200",
+            "taker_sell_volume": "900",
+            "taker_buy_volume_notional": "648.000000",
+            "taker_sell_volume_notional": "486.000000",
+            "taker_buy_trade_count": "180",
+            "taker_sell_trade_count": "140",
+            "window_end_ts_ms_exclusive": "1731535980000"
+          }
+        },
+        "mark_price": "0.550000",
+        "best_bid": "0.540000",
+        "best_ask": "0.560000",
+        "open_interest": "250",
+        "long_interest": "250",
+        "short_interest": "250"
+      }
+    ],
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "books": {
+    "status": "success",
+    "data": {
+      "books": {
+        "SIM_EVENT_1.MARKET_1": {
+          "asks": [
+            [
+              "0.560000",
+              "12"
+            ],
+            [
+              "0.570000",
+              "20"
+            ]
+          ],
+          "bids": [
+            [
+              "0.540000",
+              "15"
+            ],
+            [
+              "0.530000",
+              "7"
+            ]
+          ],
+          "spec": {
+            "symbol": "SIM_EVENT_1.MARKET_1",
+            "taker_fee_rate": "0.001000",
+            "maker_rebate_share": "0.500000",
+            "tick_size_min": "0.010000",
+            "tick_sig_figs": 2
+          }
+        },
+        "SIM_EVENT_1.MARKET_2": {
+          "asks": [
+            [
+              "0.560000",
+              "12"
+            ],
+            [
+              "0.570000",
+              "20"
+            ]
+          ],
+          "bids": [
+            [
+              "0.540000",
+              "15"
+            ],
+            [
+              "0.530000",
+              "7"
+            ]
+          ]
+        }
+      }
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "trades": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "trade_id": "555001",
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "taker_side": "BID",
+          "price": "0.550000",
+          "size": "3",
+          "maker": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
+          "taker": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+          "maker_reduce_only": false,
+          "taker_reduce_only": false,
+          "maker_position_size_prev": "10",
+          "taker_position_size_prev": "0",
+          "seq": "67891",
+          "trade_ts_ms": "1731536000050"
+        }
+      ],
+      "next_cursor": "00000000000000067890:0000000000"
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "candles": {
+    "status": "success",
+    "data": [
+      {
+        "time": "1731535960000",
+        "open": "0.520000",
+        "high": "0.570000",
+        "low": "0.510000",
+        "close": "0.550000",
+        "volume": "120",
+        "taker_buy_volume": "70",
+        "taker_sell_volume": "50",
+        "volume_notional": "66.000000",
+        "taker_buy_volume_notional": "38.500000",
+        "taker_sell_volume_notional": "27.500000",
+        "trade_count": "8",
+        "taker_buy_count": "5",
+        "taker_sell_count": "3"
+      }
+    ],
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "account": {
+    "status": "success",
+    "data": {
+      "has_deposited": true,
+      "username": "Trader",
+      "twitter_account_connection": {
+        "twitter_user_id": "1234567890",
+        "twitter_handle": "pascaldottrade",
+        "connect_seq": "7"
+      },
+      "collateral_usd": "100.000000",
+      "rewards": {
+        "referral_rewards_received_usd": "12.500000",
+        "builder_fees_received_usd": "34.375000",
+        "user_rewards_received_usd": "5.000000"
+      },
+      "lifetime_stats": {
+        "maker": {
+          "volume_contracts": "1250",
+          "weighted_volume": "250.000000",
+          "volume_notional_usd": "625.000000",
+          "fees_paid_usd": "-0.625000"
+        },
+        "taker": {
+          "volume_contracts": "750",
+          "weighted_volume": "150.000000",
+          "volume_notional_usd": "375.000000",
+          "fees_paid_usd": "1.125000"
+        }
+      },
+      "orders": [
+        {
+          "id": "987654321",
+          "client_order_id": "42",
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "side": "BID",
+          "price": "0.550000",
+          "size_original": "10",
+          "size_remaining": "7",
+          "size_filled": "3",
+          "notional_filled": "1.650000",
+          "tif": "GTC",
+          "type": "LIMIT",
+          "post_only": false,
+          "reduce_only": false,
+          "seq": "67880",
+          "update_seq": "67891",
+          "place_ts_ms": "1731536000050",
+          "update_ts_ms": "1731536000050"
+        }
+      ],
+      "positions": [
+        {
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "size": "3",
+          "cumulative_increasing_contracts": "3",
+          "cumulative_increasing_notional_usd": "1.650000",
+          "cumulative_reducing_contracts": "0",
+          "cumulative_reducing_notional_usd": "0.000000",
+          "cumulative_fees_usd": "0.000742",
+          "realized_pnl_usd": "0.000000",
+          "unrealized_pnl_usd": "0.000000",
+          "mark_price": "0.550000",
+          "average_entry_price": "0.550000",
+          "seq": "67880",
+          "update_seq": "67891",
+          "open_ts_ms": "1731535900000",
+          "update_ts_ms": "1731536000050"
+        }
+      ],
+      "pending_deposits": [
+        {
+          "deposit_id": "7",
+          "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+          "amount": "100.000000",
+          "transfer_status": "PROCESSING"
+        }
+      ],
+      "pending_withdrawals": [
+        {
+          "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+          "status": "VERIFYING",
+          "amount": "25.000000",
+          "destination_authority": "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2"
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "fills": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "trade_id": "555001",
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "side": "BID",
+          "reduce_only": false,
+          "fill_price": "0.550000",
+          "fill_size": "3",
+          "liquidity": "TAKER",
+          "counterparty": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
+          "order_id": "987654321",
+          "client_order_id": "42",
+          "fee_usd": "0.000742",
+          "collateral_change_usd": "-1.650742",
+          "position_size_prev": "0",
+          "realized_pnl_usd": "0.000000",
+          "position_open_seq": "67891",
+          "position_open_ts_ms": "1731536000050",
+          "seq": "67891",
+          "trade_ts_ms": "1731536000050"
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "transfers": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "type": "DEPOSIT",
+          "status": "COMPLETED",
+          "collateral_change_usd": "100.000000",
+          "fee_usd": "0.000000",
+          "net_usd": "100.000000",
+          "seq": "67880",
+          "transfer_ts_ms": "1731535900000"
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  }
+}

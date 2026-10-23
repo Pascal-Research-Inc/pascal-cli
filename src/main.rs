@@ -31,6 +31,14 @@ async fn main() -> ExitCode {
             return report(&cli::usage_error(&error), format);
         }
     };
+    if matches!(cli.command, cli::Command::Mcp) {
+        return match pascal_cli::mcp::run(std::time::Duration::from_secs(cli.global.timeout.get()))
+            .await
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => report(&error, OutputFormat::Table),
+        };
+    }
     let format = OutputFormat::resolve(cli.global.output);
     match commands::run(&cli).await {
         Ok(result) => finish(output::print_success(&result, format), format),

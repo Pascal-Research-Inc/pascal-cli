@@ -6,10 +6,13 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{VersionResult, markets};
+use super::{VersionResult, accounts, markets};
 use crate::cli::{Cli, GlobalArgs};
 use crate::error::{Category, CliError};
-use crate::params::{MarketGetParams, MarketListParams, SchemaParams};
+use crate::params::{
+    AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
+    MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
+};
 use crate::response::{Failure, SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
@@ -22,6 +25,8 @@ pub struct Catalog {
     pub global_args: Vec<Argument>,
     /// JSON Schema of global options; these are not operation inputs.
     pub global_input: Value,
+    /// Shared success envelope. Validate data against the command's output schema.
+    pub success: Value,
     /// JSON Schema of every JSON failure response, including usage errors.
     pub failure: Value,
     pub commands: Vec<CommandSchema>,
@@ -36,8 +41,6 @@ pub struct CommandSchema {
     pub input: Value,
     /// JSON Schema of the response data alone.
     pub output: Value,
-    /// JSON Schema of the complete successful response, including metadata.
-    pub response: Value,
     pub read_only: bool,
     pub auth_required: bool,
     pub network_required: bool,
@@ -61,27 +64,46 @@ pub struct Argument {
 struct Definition {
     path: &'static [&'static str],
     input: fn() -> Value,
-    response: fn() -> Value,
+    output: fn() -> Value,
     network: bool,
 }
 
 impl Definition {
-    fn new<P: JsonSchema, R: JsonSchema>(path: &'static [&'static str], network: bool) -> Self {
+    fn new<P: JsonSchema, R: ResponseData>(path: &'static [&'static str], network: bool) -> Self {
         Self {
             path,
             input: schema::<P>,
-            response: schema::<R>,
+            output: schema::<R::Data>,
             network,
         }
     }
 }
 
+// Keep discovery tied to the handlers' result aliases without repeating envelopes.
+trait ResponseData {
+    type Data: JsonSchema;
+}
+
+impl<T: JsonSchema> ResponseData for Success<T> {
+    type Data = T;
+}
+
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 4] {
+fn definitions() -> [Definition; 11] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
+        Definition::new::<MarketSearchParams, markets::ListResult>(&["market", "search"], true),
+        Definition::new::<MarketGetParams, markets::BookResult>(&["market", "book"], true),
+        Definition::new::<TradesParams, markets::TradesResult>(&["market", "trades"], true),
+        Definition::new::<CandleParams, markets::CandlesResult>(&["market", "candles"], true),
+        Definition::new::<AccountParams, accounts::GetResult>(&["account", "get"], true),
+        Definition::new::<FillsParams, accounts::FillsResult>(&["account", "fills"], true),
+        Definition::new::<TransfersParams, accounts::TransfersResult>(
+            &["account", "transfers"],
+            true,
+        ),
         Definition::new::<EmptyParams, VersionResult>(&["version"], false),
         Definition::new::<SchemaParams, Success<Catalog>>(&["schema"], false),
     ]
@@ -105,12 +127,6 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
                 .find_subcommand(name)
                 .expect("registered command exists")
         });
-        let response = (def.response)();
-        let mut output = response["properties"]["data"].clone();
-        // An extracted data schema must retain the definitions its references use.
-        if let Some(defs) = response.get("$defs") {
-            output["$defs"] = defs.clone();
-        }
         let examples = command
             .get_after_help()
             .map(ToString::to_string)
@@ -128,8 +144,7 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
                 .unwrap_or_default(),
             args: describe_args(command, false),
             input: (def.input)(),
-            output,
-            response,
+            output: (def.output)(),
             read_only: true,
             auth_required: false,
             network_required: def.network,
@@ -148,9 +163,10 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
         version: env!("CARGO_PKG_VERSION").into(),
         schema_version: SCHEMA_VERSION,
         usage: "JSON responses use stdout, including failures. Exit status is 0 on success, 1 for runtime failures, and 2 for invalid arguments. Help and --version are text. Explicit -o overrides PASCAL_CLI_OUTPUT; otherwise terminals use table output and pipes use JSON.".into(),
-        model_policy: "Market schemas describe known fields and allow additional API fields. Nested display metadata marked as objects has an intentionally unspecified shape. x-pascal-schema-coverage=partial identifies these views. Raw JSON preserves unknown fields, missing fields, and nulls; this is not a complete API specification.".into(),
+        model_policy: "Response models are maintained from https://docs.pascal.trade/llms/api.txt; JSON Schemas are derived from these local types. Output enum values remain open strings. Raw JSON preserves unknown additive fields, missing fields, and nulls. The mcp service runs a separate protocol and is not a finite operation in this catalog.".into(),
         global_args: describe_args(&root, true),
         global_input: schema::<GlobalArgs>(),
+        success: schema::<Success<Value>>(),
         failure: schema::<Failure<'static>>(),
         commands,
     }))

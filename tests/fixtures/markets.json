@@ -3,79 +3,100 @@
   "data": [
     {
       "symbol": "EXAMPLE.BOB",
-      "taker_fee_rate": "0.020000",
+      "taker_fee_rate": "0.001000",
       "maker_rebate_share": "0.500000",
       "tick_size_min": "0.010000",
       "tick_sig_figs": 2,
       "display_attributes": {
         "event_description": "Example election",
+        "expected_resolution_time_ms": "1735000000000",
         "market_description": "Bob",
-        "tags": ["Politics"],
-        "expected_resolution_time_ms": "1793000000000"
-      },
-      "rules_url": "https://example.com/rules.md",
-      "stats": {
-        "last_24h": {
-          "taker_buy_volume": "10",
-          "taker_sell_volume": "4",
-          "taker_buy_volume_notional": "3.800000",
-          "taker_sell_volume_notional": "1.520000",
-          "taker_buy_trade_count": "2",
-          "taker_sell_trade_count": "1",
-          "window_end_ts_ms_exclusive": "1791900000000"
-        },
-        "all_time": {
-          "taker_buy_volume": "10",
-          "taker_sell_volume": "4",
-          "taker_buy_volume_notional": "3.800000",
-          "taker_sell_volume_notional": "1.520000",
-          "taker_buy_trade_count": "2",
-          "taker_sell_trade_count": "1",
-          "window_end_ts_ms_exclusive": "1791900000000"
+        "reverse_description": "No",
+        "sort_order": "SYMBOL_ASC",
+        "tags": [
+          "Docs"
+        ],
+        "topic": {
+          "id": "docs",
+          "description": "Documentation examples"
         }
       },
-      "mark_price": "0.380000",
-      "best_bid": "0.375000"
-    },
-    {
-      "symbol": "EXAMPLE.ALICE",
-      "taker_fee_rate": "0.020000",
-      "maker_rebate_share": "0.500000",
-      "tick_size_min": "0.010000",
-      "tick_sig_figs": 2,
-      "display_attributes": {
-        "event_description": "Example election",
-        "market_description": "Alice",
-        "tags": ["Politics"],
-        "expected_resolution_time_ms": "1793000000000"
-      },
-      "rules_url": "https://example.com/rules.md",
+      "rules_url": "https://sample-rules-url.com/events/SIM_EVENT_1/SIM_EVENT_1.MARKET_1.md",
       "stats": {
         "last_24h": {
-          "mark_price_start": "0.600000",
-          "taker_buy_volume": "120",
-          "taker_sell_volume": "90",
-          "taker_buy_volume_notional": "73.800000",
-          "taker_sell_volume_notional": "55.350000",
-          "taker_buy_trade_count": "12",
-          "taker_sell_trade_count": "9",
-          "window_end_ts_ms_exclusive": "1791900000000"
+          "mark_price_start": "0.520000",
+          "taker_buy_volume": "10",
+          "taker_sell_volume": "4",
+          "taker_buy_volume_notional": "64.800000",
+          "taker_sell_volume_notional": "48.600000",
+          "taker_buy_trade_count": "18",
+          "taker_sell_trade_count": "14",
+          "window_end_ts_ms_exclusive": "1731535980000"
         },
         "all_time": {
           "taker_buy_volume": "9007199254740993",
           "taker_sell_volume": "900",
-          "taker_buy_volume_notional": "738.000000",
-          "taker_sell_volume_notional": "553.500000",
-          "taker_buy_trade_count": "120",
-          "taker_sell_trade_count": "90",
-          "window_end_ts_ms_exclusive": "1791900000000"
+          "taker_buy_volume_notional": "648.000000",
+          "taker_sell_volume_notional": "486.000000",
+          "taker_buy_trade_count": "180",
+          "taker_sell_trade_count": "140",
+          "window_end_ts_ms_exclusive": "1731535980000"
+        }
+      },
+      "mark_price": "0.380000",
+      "best_bid": "0.375000",
+      "open_interest": "250",
+      "long_interest": "250",
+      "short_interest": "250"
+    },
+    {
+      "symbol": "EXAMPLE.ALICE",
+      "taker_fee_rate": "0.001000",
+      "maker_rebate_share": "0.500000",
+      "tick_size_min": "0.010000",
+      "tick_sig_figs": 2,
+      "display_attributes": {
+        "event_description": "Example election",
+        "expected_resolution_time_ms": "1735000000000",
+        "market_description": "Alice",
+        "reverse_description": "No",
+        "sort_order": "SYMBOL_ASC",
+        "tags": [
+          "Docs"
+        ],
+        "topic": {
+          "id": "docs",
+          "description": "Documentation examples"
+        }
+      },
+      "rules_url": "https://sample-rules-url.com/events/SIM_EVENT_1/SIM_EVENT_1.MARKET_1.md",
+      "stats": {
+        "last_24h": {
+          "mark_price_start": "0.520000",
+          "taker_buy_volume": "120",
+          "taker_sell_volume": "90",
+          "taker_buy_volume_notional": "64.800000",
+          "taker_sell_volume_notional": "48.600000",
+          "taker_buy_trade_count": "18",
+          "taker_sell_trade_count": "14",
+          "window_end_ts_ms_exclusive": "1731535980000"
+        },
+        "all_time": {
+          "taker_buy_volume": "9007199254740993",
+          "taker_sell_volume": "900",
+          "taker_buy_volume_notional": "648.000000",
+          "taker_sell_volume_notional": "486.000000",
+          "taker_buy_trade_count": "180",
+          "taker_sell_trade_count": "140",
+          "window_end_ts_ms_exclusive": "1731535980000"
         }
       },
       "mark_price": "0.615000",
       "best_bid": "0.610000",
       "best_ask": "0.620000",
-      "long_interest": "1200",
-      "short_interest": "1200"
+      "open_interest": "250",
+      "long_interest": "250",
+      "short_interest": "250"
     }
   ],
   "seq": "9007199254740993",

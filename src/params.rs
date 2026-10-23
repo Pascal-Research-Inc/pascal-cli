@@ -107,3 +107,231 @@ impl fmt::Display for Symbol {
         f.write_str(self.as_str())
     }
 }
+
+// String parameters keep CLI parsing, JSON decoding, and wire encoding together.
+macro_rules! text_param {
+    ($(#[$meta:meta])* $name:ident, $parse:path) => {
+        #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+        $(#[$meta])*
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+        impl FromStr for $name {
+            type Err = String;
+            fn from_str(value: &str) -> Result<Self, String> { $parse(value).map(Self) }
+        }
+        impl TryFrom<String> for $name {
+            type Error = String;
+            fn try_from(value: String) -> Result<Self, String> { value.parse() }
+        }
+        impl From<$name> for String { fn from(value: $name) -> Self { value.0 } }
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+        }
+    };
+}
+
+text_param!(
+    #[schemars(extend("pattern" = "^[1-9A-HJ-NP-Za-km-z]{32,44}$"))]
+    Owner,
+    parse_owner
+);
+text_param!(
+    #[schemars(extend("pattern" = "^[0-9]{1,20}$"))]
+    Sequence,
+    parse_sequence
+);
+text_param!(
+    #[schemars(extend("minLength" = 3, "maxLength" = 64))]
+    SearchText,
+    parse_search
+);
+
+fn parse_owner(value: &str) -> Result<String, String> {
+    match bs58::decode(value).onto(&mut [0u8; 32]) {
+        Ok(32) => Ok(value.into()),
+        _ => Err("owner must be a base58-encoded 32-byte Solana public key".into()),
+    }
+}
+
+fn parse_sequence(value: &str) -> Result<String, String> {
+    if value.len() <= 20
+        && value.bytes().all(|c| c.is_ascii_digit())
+        && value.parse::<u64>().is_ok()
+    {
+        Ok(value.into())
+    } else {
+        Err("sequence must be an unsigned 64-bit integer string".into())
+    }
+}
+
+fn parse_search(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if (3..=64).contains(&value.chars().count()) {
+        Ok(value.into())
+    } else {
+        Err("search text must contain 3 to 64 characters after trimming".into())
+    }
+}
+
+/// A positive API limit with the endpoint's upper bound.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(try_from = "u32", into = "u32")]
+#[schemars(extend("minimum" = 1, "maximum" = MAX))]
+pub struct Limit<const MAX: u32>(u32);
+impl<const MAX: u32> Default for Limit<MAX> {
+    fn default() -> Self {
+        assert!(MAX > 0, "positive limit bound");
+        Self(20.min(MAX))
+    }
+}
+impl<const MAX: u32> TryFrom<u32> for Limit<MAX> {
+    type Error = String;
+    fn try_from(value: u32) -> Result<Self, String> {
+        if (1..=MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(format!("limit must be between 1 and {MAX}"))
+        }
+    }
+}
+impl<const MAX: u32> From<Limit<MAX>> for u32 {
+    fn from(value: Limit<MAX>) -> Self {
+        value.0
+    }
+}
+impl<const MAX: u32> FromStr for Limit<MAX> {
+    type Err = String;
+    fn from_str(value: &str) -> Result<Self, String> {
+        value.parse::<u32>().map_err(|e| e.to_string())?.try_into()
+    }
+}
+impl<const MAX: u32> fmt::Display for Limit<MAX> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketStatus {
+    Live,
+    Resolved,
+    #[default]
+    All,
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
+pub enum SearchOrder {
+    #[default]
+    #[value(name = "volume_24h")]
+    #[serde(rename = "volume_24h")]
+    Volume24h,
+    #[value(name = "volume_all_time")]
+    #[serde(rename = "volume_all_time")]
+    VolumeAllTime,
+}
+
+#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketSearchParams {
+    /// Search symbols, descriptions, topics, and tags.
+    pub query: SearchText,
+    #[arg(long, value_enum, default_value = "all")]
+    #[serde(default)]
+    pub status: MarketStatus,
+    #[arg(long = "sort", value_enum, default_value = "volume_24h")]
+    #[serde(default)]
+    pub order_by: SearchOrder,
+    #[arg(long, default_value_t = Limit::default())]
+    #[serde(default)]
+    pub limit: Limit<100>,
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
+pub enum Interval {
+    #[serde(rename = "1m")]
+    #[value(name = "1m")]
+    M1,
+    #[serde(rename = "5m")]
+    #[value(name = "5m")]
+    M5,
+    #[serde(rename = "15m")]
+    #[value(name = "15m")]
+    M15,
+    #[default]
+    #[serde(rename = "1h")]
+    #[value(name = "1h")]
+    H1,
+    #[serde(rename = "4h")]
+    #[value(name = "4h")]
+    H4,
+    #[serde(rename = "12h")]
+    #[value(name = "12h")]
+    H12,
+    #[serde(rename = "1d")]
+    #[value(name = "1d")]
+    D1,
+}
+
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CandleParams {
+    pub symbol: Symbol,
+    #[arg(long, value_enum, default_value = "1h")]
+    #[serde(default)]
+    pub interval: Interval,
+    /// Exclusive end timestamp in Unix milliseconds; defaults to the current time.
+    #[arg(long)]
+    pub end_time_ms: Option<u64>,
+    #[arg(long, default_value_t = Limit::default())]
+    #[serde(default)]
+    pub limit: Limit<500>,
+}
+
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccountParams {
+    pub owner: Owner,
+    /// Filter orders and positions to one market.
+    #[arg(long)]
+    pub symbol: Option<Symbol>,
+    #[arg(long)]
+    #[serde(default)]
+    pub exclude_orders: bool,
+}
+
+// The API's historical endpoints share the same pagination controls.
+macro_rules! history_params {
+    ($name:ident { $($fields:tt)* }) => {
+        #[derive(Debug, Args, Deserialize, JsonSchema)]
+        #[serde(deny_unknown_fields)]
+        #[schemars(extend("not" = {"required": ["before_cursor", "at_or_before_seq"], "properties": {"before_cursor": {"type": "string"}, "at_or_before_seq": {"type": "string"}}}))]
+        pub struct $name {
+            $($fields)*
+            #[arg(long, default_value_t = Limit::default())]
+            #[serde(default)]
+            pub limit: Limit<500>,
+            /// Opaque next_cursor from the preceding page.
+            #[arg(long, conflicts_with = "at_or_before_seq")]
+            pub before_cursor: Option<String>,
+            /// Inclusive sequence boundary for the first page; use cursors afterward.
+            #[arg(long, conflicts_with = "before_cursor")]
+            pub at_or_before_seq: Option<Sequence>,
+        }
+        impl $name {
+            pub fn pagination(&self) -> Result<Vec<(&str, String)>, crate::error::CliError> {
+                if self.before_cursor.is_some() && self.at_or_before_seq.is_some() {
+                    return Err(crate::error::CliError::usage("use either --before-cursor or --at-or-before-seq"));
+                }
+                let mut query = vec![("limit", self.limit.to_string())];
+                if let Some(value) = &self.before_cursor { query.push(("before_cursor", value.clone())); }
+                if let Some(value) = &self.at_or_before_seq { query.push(("at_or_before_seq", value.to_string())); }
+                Ok(query)
+            }
+        }
+    };
+}
+
+history_params!(TradesParams { pub symbol: Symbol, });
+history_params!(FillsParams { pub owner: Owner, #[arg(long)] pub symbol: Option<Symbol>, });
+history_params!(TransfersParams { pub owner: Owner, });

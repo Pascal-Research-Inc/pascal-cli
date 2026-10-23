@@ -1,6 +1,7 @@
 //! Presentation adapter. Shared operations never build human output.
 
 mod markets;
+mod reads;
 
 use std::io::{self, IsTerminal, Write};
 
@@ -48,6 +49,12 @@ pub fn write_success(
             let human = match result {
                 CommandResult::MarketList(result) => markets::list(&result.data),
                 CommandResult::MarketGet(result) => markets::get(&result.data.typed),
+                CommandResult::MarketBook(r) => reads::book(&r.data.typed),
+                CommandResult::MarketTrades(r) => reads::trades(&r.data.typed),
+                CommandResult::MarketCandles(r) => reads::candles(&r.data),
+                CommandResult::AccountGet(r) => reads::account(&r.data.typed),
+                CommandResult::AccountFills(r) => reads::fills(&r.data.typed),
+                CommandResult::AccountTransfers(r) => reads::transfers(&r.data.typed),
                 CommandResult::Version(result) => details(&[
                     ("Version", result.data.version.clone()),
                     ("JSON schema", result.data.schema_version.to_string()),

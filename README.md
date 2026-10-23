@@ -2,7 +2,12 @@
 
 A command line tool for [Pascal](https://pascal.trade), built for agents and usable by people.
 
-Browse markets through Pascal's public API. Market reads require no credentials.
+The public API and its documentation are the integration contract. Building,
+testing, and generating schemas require only this repository and public dependencies.
+
+Read market data, account snapshots, and account history through Pascal's public
+API. These commands require no credentials. Agents can use the same operations
+through the built-in read-only MCP server.
 
 ## Installation
 
@@ -52,6 +57,13 @@ cargo install --locked --path .
 pascal market list --limit 5
 pascal market list --sort symbol
 pascal market get EXAMPLE.ALICE
+pascal market search "election" --limit 5
+pascal market book EXAMPLE.ALICE
+pascal market trades EXAMPLE.ALICE --limit 20
+pascal market candles EXAMPLE.ALICE --interval 1h --limit 24
+pascal account get OWNER
+pascal account fills OWNER --symbol EXAMPLE.ALICE
+pascal account transfers OWNER
 pascal schema
 pascal version -o json
 ```
@@ -66,6 +78,34 @@ applies `--limit` (default 20).
 
 `market get <SYMBOL>` returns one market, including resolved markets. Symbols are
 case-insensitive and must use `EVENT.MARKET` format.
+
+`OWNER` is the account owner's base58 Solana public key. Account reads always
+require an explicit owner. `account get` shows collateral, open orders, positions,
+and pending transfers; `--symbol` filters orders and positions, and
+`--exclude-orders` omits orders.
+
+Search accepts 3 to 64 characters after trimming, `--status live|resolved|all`, and
+`--sort volume_24h|volume_all_time`. Its limit is 1 to 100, default 20. Candles
+accept `--interval 1m|5m|15m|1h|4h|12h|1d`, `--end-time-ms` (exclusive, defaults to
+now), and a limit of 1 to 500, default 20.
+
+### Pagination and freshness
+
+Trades, fills, and transfers return one page per invocation, with a limit of 1 to
+500 (default 20). JSON pages have `data.items` and an optional `data.next_cursor`.
+Continue with the cursor unchanged:
+
+```sh
+pascal market trades EXAMPLE.ALICE --before-cursor 'CURSOR'
+```
+
+Use `--at-or-before-seq 'SEQUENCE'` to start from an inclusive exchange sequence
+number, then continue with cursors. The two starting-point flags are mutually
+exclusive. Fill history also supports a single-market `--symbol` filter.
+
+Freshness metadata is preserved in `meta`; an account or book snapshot may be
+served from a short-lived cache. These are bounded REST reads, not live streams.
+The CLI does not fetch subsequent pages or retry automatically.
 
 ## Output
 
@@ -112,18 +152,50 @@ standalone JSON Schemas for:
 
 - `input`: shared operation parameters, including typed defaults, bounds, and enums.
 - `output`: the successful response's `data`.
-- `response`: the complete successful response, including metadata.
 
-The catalog also includes global options and a `failure` schema shared by usage and
-runtime errors. `pascal schema market list` limits discovery to that command;
+The catalog describes the `success` envelope once, including metadata. Validate a
+successful result against `success` and its `data` against the command's `output`.
+The shared `failure` schema covers usage and runtime errors. Global options are
+described separately. `pascal schema market list` limits discovery to that command;
 `pascal schema market` describes the group.
 
-Input types are shared by CLI parsing and JSON callers. Market output schemas
-currently describe a **partial view** of Pascal's API: known fields are documented,
-additional API fields are allowed and preserved, and complex display metadata is
-exposed as opaque objects. `x-pascal-schema-coverage: partial` marks these views.
-This catalog is not a complete API specification. Backend-owned contract generation
-is planned before expanding API coverage.
+Input types are shared by CLI parsing and JSON callers. Response models in
+`src/models.rs` follow the [public API reference](https://docs.pascal.trade/llms/api.txt),
+with documented fields and descriptions. JSON Schemas are derived from these local
+Rust types. Output enum values remain strings to accept new values, and optional
+category-specific metadata fields describe the documented variants. JSON output
+preserves complete API objects, including additional fields.
+
+The catalog describes finite operations. `mcp` is a stdio service with its own
+protocol, rather than a command returning one JSON response.
+
+## MCP
+
+Start the server with:
+
+```sh
+pascal mcp
+```
+
+For a host that accepts an `mcpServers` configuration:
+
+```json
+{"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
+```
+
+The server exposes nine public read tools: market list, get, search, book, trades,
+and candles; account get, fills, and transfers. Names use the form
+`pascal_market_search`. Tool input schemas come from the same catalog as
+`pascal schema`, and calls use the same operations as the CLI. Tool definitions
+omit the optional MCP `outputSchema` to keep discovery small; response schemas
+remain available through `pascal schema`. Successful and failed CLI envelopes are
+returned as structured content, with a text fallback.
+API and validation failures set `isError`; unknown tool names are protocol errors.
+
+The server uses stdin/stdout exclusively for MCP messages, regardless of `-o`.
+`--timeout` applies to each API request. It supports neither signing nor mutations
+and needs no credentials. Closing stdin stops it. Existing CLI configuration files
+are not written or changed.
 
 ### Output compatibility
 
@@ -163,15 +235,22 @@ in `src/cli.rs`; validated operation parameters live in `src/params.rs`. Handler
 `src/commands/` return typed `Success<T>` results without printing or constructing
 human views. `src/response.rs` owns the versioned envelopes and metadata.
 
-`src/models.rs` contains the current public API views, and `src/api.rs` handles
-transport and response decoding. `Raw<T>` pairs preserved API JSON with its typed
-view. Human rendering and final JSON serialization live in `src/output.rs` and
-`src/output/`.
+`src/models.rs` defines documented API responses and derives their schemas;
+`src/api.rs` handles transport and response decoding. `Raw<T>` pairs preserved API
+JSON with its typed model. Human rendering and final JSON serialization live in
+`src/output.rs` and `src/output/`.
 
 Register each command's parameter type, result alias, and network requirement in
 `src/commands/schema.rs`. Contract tests check catalog coverage against the command
 tree, validate actual results against their schemas, and exercise CLI/JSON input
-validation. API tests use local mocks and do not require production connectivity.
+validation. API and MCP tests use public documentation examples and local mocks;
+they do not require production connectivity. The stdio test exercises a real MCP
+handshake and tool discovery through the binary.
+
+When the public API changes, update the affected response models from the public
+reference, refresh the examples in `tests/fixtures/`, and run `just ci`. Review
+`pascal schema` output for compatibility before releasing. Fixture sources and
+test-specific adaptations are recorded in [tests/fixtures/README.md](tests/fixtures/README.md).
 
 ### Releases
 

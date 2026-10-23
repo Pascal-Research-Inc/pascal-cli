@@ -95,6 +95,19 @@ impl Client {
             .await
     }
 
+    pub async fn query<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &impl Serialize,
+    ) -> Result<Fetched<T>, CliError> {
+        self.send(
+            self.http
+                .get(format!("{}{path}", self.read_url))
+                .query(query),
+        )
+        .await
+    }
+
     /// Some public reads, such as exact-symbol search, take a JSON request body.
     pub async fn post<T: DeserializeOwned>(
         &self,

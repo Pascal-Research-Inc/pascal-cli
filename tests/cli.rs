@@ -118,7 +118,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     fn leaves(command: &clap::Command, prefix: &str, out: &mut BTreeSet<String>) {
         for sub in command
             .get_subcommands()
-            .filter(|sub| sub.get_name() != "help")
+            .filter(|sub| !matches!(sub.get_name(), "help" | "mcp"))
         {
             let name = format!("{prefix}{}", sub.get_name());
             if sub.has_subcommands() {
@@ -143,7 +143,8 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     leaves(&root, "", &mut expected);
     assert_eq!(names, expected);
     for command in commands {
-        for key in ["input", "output", "response"] {
+        assert!(command.get("response").is_none());
+        for key in ["input", "output"] {
             jsonschema::validator_for(&command[key]).expect("valid standalone schema");
         }
         for arg in command["args"].as_array().expect("arguments") {
@@ -160,10 +161,12 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
         .iter()
         .find(|c| c["command"] == "schema")
         .expect("schema command");
-    jsonschema::validator_for(&own["response"])
-        .expect("schema schema")
-        .validate(&value)
-        .expect("catalog response conforms");
+    let success = jsonschema::validator_for(&value["data"]["success"]).expect("success envelope");
+    success.validate(&value).expect("catalog response conforms");
+    jsonschema::validator_for(&own["output"])
+        .expect("catalog data schema")
+        .validate(&value["data"])
+        .expect("catalog data conforms");
     jsonschema::validator_for(&value["data"]["global_input"]).expect("global input schema");
     assert_eq!(
         value["data"]["global_input"]["properties"]["timeout"]["default"],
@@ -174,10 +177,11 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
         .iter()
         .find(|c| c["command"] == "version")
         .expect("version command");
-    jsonschema::validator_for(&command["response"])
-        .expect("version schema")
-        .validate(&version)
-        .expect("version conforms");
+    success.validate(&version).expect("version conforms");
+    jsonschema::validator_for(&command["output"])
+        .expect("version data schema")
+        .validate(&version["data"])
+        .expect("version data conforms");
 }
 
 #[test]

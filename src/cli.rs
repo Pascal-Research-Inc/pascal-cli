@@ -11,7 +11,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::error::CliError;
 use crate::output::OutputFormat;
-use crate::params::{MarketGetParams, MarketListParams, SchemaParams};
+use crate::params::{
+    AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
+    MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
+};
 
 #[derive(Debug, clap::Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -46,11 +49,17 @@ pub struct Cli {
     pub command: Command,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Command {
     /// Browse Pascal markets
     #[command(subcommand)]
     Market(MarketCommand),
+    /// Read public account state and history
+    #[command(subcommand)]
+    Account(AccountCommand),
+    /// Serve read-only tools over MCP stdio
+    Mcp,
     /// Show the installed CLI and JSON contract versions
     Version,
     /// Describe commands, validated inputs, and JSON output schemas offline
@@ -60,7 +69,8 @@ pub enum Command {
     Schema(SchemaParams),
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MarketCommand {
     /// List unresolved markets, ranked by 24-hour volume by default
     #[command(after_help = "Examples:
@@ -73,6 +83,25 @@ pub enum MarketCommand {
   pascal market get EXAMPLE.ALICE
   pascal market get EXAMPLE.ALICE -o json | jq '.data.resolution'")]
     Get(MarketGetParams),
+    /// Search market symbols, descriptions, topics, and tags
+    Search(MarketSearchParams),
+    /// Get the order book for one market
+    Book(MarketGetParams),
+    /// Get one page of public trades, newest first
+    Trades(TradesParams),
+    /// Get trade candles ending before a timestamp
+    Candles(CandleParams),
+}
+
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountCommand {
+    /// Get collateral, open orders, positions, and pending transfers
+    Get(AccountParams),
+    /// Get one page of fills, newest first
+    Fills(FillsParams),
+    /// Get one page of deposits, withdrawals, and rewards, newest first
+    Transfers(TransfersParams),
 }
 
 pub fn usage_error(error: &clap::Error) -> CliError {
