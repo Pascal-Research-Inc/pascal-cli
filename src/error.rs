@@ -4,6 +4,7 @@ use std::io;
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::Value;
 
 /// Failure group. Categories do not guarantee that repeating an operation is safe.
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -25,6 +26,8 @@ pub enum Category {
     Io,
     /// The CLI failed locally.
     Internal,
+    /// A submitted write may have applied. Inspect account state before another write.
+    UnknownOutcome,
 }
 
 /// A failed command.
@@ -38,6 +41,9 @@ pub struct CliError {
     pub message: String,
     /// Whether repeating the same read later may succeed.
     pub retryable: bool,
+    /// Public request details for reconciling a write. Never includes key material.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Box<Value>>,
     #[serde(skip)]
     pub exit_code: u8,
 }
@@ -53,6 +59,7 @@ impl CliError {
             code: code.into(),
             message: message.into(),
             retryable,
+            details: None,
             exit_code: 1,
         }
     }

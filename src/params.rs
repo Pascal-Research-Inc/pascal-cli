@@ -115,6 +115,9 @@ macro_rules! text_param {
         $(#[$meta])*
         #[serde(try_from = "String", into = "String")]
         pub struct $name(String);
+        impl $name {
+            pub fn as_str(&self) -> &str { &self.0 }
+        }
         impl FromStr for $name {
             type Err = String;
             fn from_str(value: &str) -> Result<Self, String> { $parse(value).map(Self) }
@@ -145,6 +148,8 @@ text_param!(
     SearchText,
     parse_search
 );
+
+pub mod orders;
 
 fn parse_owner(value: &str) -> Result<String, String> {
     match bs58::decode(value).onto(&mut [0u8; 32]) {

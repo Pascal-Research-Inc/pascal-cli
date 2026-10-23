@@ -1,0 +1,128 @@
+{
+  "place": [
+    {
+      "status": "success",
+      "data": {
+        "order": {
+          "id": "987654321",
+          "client_order_id": "42",
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "side": "BID",
+          "price": "0.550000",
+          "size_original": "10",
+          "size_remaining": "7",
+          "size_filled": "3",
+          "notional_filled": "1.650000",
+          "tif": "GTC",
+          "type": "LIMIT",
+          "post_only": false,
+          "reduce_only": false,
+          "seq": "67880",
+          "update_seq": "67891",
+          "place_ts_ms": "1731536000050",
+          "update_ts_ms": "1731536000050"
+        },
+        "fills": [
+          {
+            "trade_id": "555001",
+            "symbol": "SIM_EVENT_1.MARKET_1",
+            "side": "BID",
+            "reduce_only": false,
+            "fill_price": "0.550000",
+            "fill_size": "3",
+            "liquidity": "TAKER",
+            "counterparty": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
+            "order_id": "987654321",
+            "client_order_id": "42",
+            "fee_usd": "0.000742",
+            "collateral_change_usd": "-1.650742",
+            "position_size_prev": "0",
+            "realized_pnl_usd": "0.000000",
+            "seq": "67891",
+            "trade_ts_ms": "1731536000050"
+          }
+        ]
+      },
+      "seq": "67891",
+      "state_time_ms": "1731536000050",
+      "server_time_ms": "1731536000123"
+    }
+  ],
+  "cancel": [
+    {
+      "status": "success",
+      "data": {
+        "id": "987654321",
+        "client_order_id": "42",
+        "symbol": "SIM_EVENT_1.MARKET_1",
+        "side": "BID",
+        "price": "0.550000",
+        "size_original": "10",
+        "size_remaining": "0",
+        "size_filled": "3",
+        "notional_filled": "1.650000",
+        "tif": "GTC",
+        "type": "LIMIT",
+        "post_only": false,
+        "reduce_only": false,
+        "seq": "67880",
+        "update_seq": "67891",
+        "place_ts_ms": "1731536000050",
+        "update_ts_ms": "1731536000050"
+      },
+      "seq": "67891",
+      "state_time_ms": "1731536000050",
+      "server_time_ms": "1731536000123"
+    }
+  ],
+  "cancel_all": [
+    {
+      "status": "success",
+      "data": {
+        "orders": [
+          {
+            "id": "987654321",
+            "client_order_id": "42",
+            "symbol": "SIM_EVENT_1.MARKET_1",
+            "side": "BID",
+            "price": "0.550000",
+            "size_original": "10",
+            "size_remaining": "0",
+            "size_filled": "3",
+            "notional_filled": "1.650000",
+            "tif": "GTC",
+            "type": "LIMIT",
+            "post_only": false,
+            "reduce_only": false,
+            "seq": "67880",
+            "update_seq": "67891",
+            "place_ts_ms": "1731536000050",
+            "update_ts_ms": "1731536000050"
+          },
+          {
+            "id": "987654322",
+            "client_order_id": "43",
+            "symbol": "SIM_EVENT_1.MARKET_1",
+            "side": "BID",
+            "price": "0.550000",
+            "size_original": "10",
+            "size_remaining": "0",
+            "size_filled": "3",
+            "notional_filled": "1.650000",
+            "tif": "GTC",
+            "type": "LIMIT",
+            "post_only": false,
+            "reduce_only": false,
+            "seq": "67880",
+            "update_seq": "67891",
+            "place_ts_ms": "1731536000050",
+            "update_ts_ms": "1731536000050"
+          }
+        ]
+      },
+      "seq": "67891",
+      "state_time_ms": "1731536000050",
+      "server_time_ms": "1731536000123"
+    }
+  ]
+}

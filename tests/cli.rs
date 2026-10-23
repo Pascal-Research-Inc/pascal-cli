@@ -69,6 +69,14 @@ fn invalid_arguments_are_json_usage_errors_with_exit_2() {
         vec!["market", "get", "1EVENT.MARKET"],
         vec!["market", "get", "EVENT._MARKET"],
         vec!["market", "get", "A.B", "--", "-otable"],
+        vec![
+            "order",
+            "cancel",
+            "--owner",
+            "11111111111111111111111111111111",
+            "--order-id",
+            "42",
+        ],
     ] {
         let output = run(&args, None);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -154,8 +162,10 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
                 "{id} must be described by the input schema"
             );
         }
-        assert_eq!(command["read_only"], true);
-        assert_eq!(command["auth_required"], false);
+        let name = command["command"].as_str().expect("command name");
+        let trading = name.starts_with("order ");
+        assert_eq!(command["read_only"], !trading && name != "auth configure");
+        assert_eq!(command["auth_required"], trading || name == "auth status");
     }
     let own = commands
         .iter()

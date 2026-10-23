@@ -1,6 +1,7 @@
 //! Presentation adapter. Shared operations never build human output.
 
 mod markets;
+mod orders;
 mod reads;
 
 use std::io::{self, IsTerminal, Write};
@@ -55,6 +56,13 @@ pub fn write_success(
                 CommandResult::AccountGet(r) => reads::account(&r.data.typed),
                 CommandResult::AccountFills(r) => reads::fills(&r.data.typed),
                 CommandResult::AccountTransfers(r) => reads::transfers(&r.data.typed),
+                CommandResult::Identity(r) => details(&[
+                    ("Owner", r.data.owner.to_string()),
+                    ("Signer", r.data.signer.clone()),
+                ]),
+                CommandResult::OrderPlace(r) => orders::placed(&r.data.typed),
+                CommandResult::OrderCancel(r) => orders::order(&r.data.typed),
+                CommandResult::OrderCancelAll(r) => orders::cancelled(&r.data.typed),
                 CommandResult::Version(result) => details(&[
                     ("Version", result.data.version.clone()),
                     ("JSON schema", result.data.schema_version.to_string()),
@@ -80,6 +88,9 @@ pub fn print_error(error: &CliError, format: OutputFormat) -> io::Result<()> {
                 sanitize(&error.message),
                 sanitize(&error.code)
             )?;
+            if let Some(details) = &error.details {
+                writeln!(stderr, "Request details: {details}")?;
+            }
             stderr.flush()
         }
     }

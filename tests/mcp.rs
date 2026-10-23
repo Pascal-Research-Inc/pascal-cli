@@ -12,9 +12,10 @@ struct Session {
     output: Receiver<Value>,
 }
 impl Session {
-    fn start() -> Self {
+    fn start(args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pascal"))
             .args(["mcp", "-o", "table"])
+            .args(args)
             .env_remove("PASCAL_CLI_TIMEOUT")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -64,7 +65,7 @@ impl Drop for Session {
 
 #[test]
 fn stdio_initializes_discovers_read_tools_and_reports_errors_without_human_output() {
-    let mut session = Session::start();
+    let mut session = Session::start(&[]);
     let hello = session.request(1,"initialize",json!({
         "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"test","version":"1"}
     }));
@@ -108,4 +109,64 @@ fn stdio_initializes_discovers_read_tools_and_reports_errors_without_human_outpu
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn trading_tools_require_startup_opt_in_and_reject_another_owner_locally() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("pascal-mcp-trading-test-{}", std::process::id()));
+    fs::create_dir(&dir).expect("directory");
+    let key = dir.join("key.json");
+    fs::write(&key, serde_json::to_vec(&vec![8u8; 32]).expect("seed")).expect("key");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("permissions");
+    }
+    let config = dir.join("config.json");
+    fs::write(
+        &config,
+        json!({"owner":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","key_file":key}).to_string(),
+    )
+    .expect("config");
+    let mut session = Session::start(&[
+        "--enable-trading",
+        "--config",
+        config.to_str().expect("path"),
+    ]);
+    session.request(1,"initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}));
+    session.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let list = session.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("tools");
+    assert_eq!(tools.len(), 12);
+    for tool in tools {
+        let trading = tool["name"]
+            .as_str()
+            .expect("name")
+            .starts_with("pascal_order_");
+        assert_eq!(tool["annotations"]["readOnlyHint"], !trading);
+        assert_eq!(tool["annotations"]["destructiveHint"], trading);
+        assert!(tool.get("outputSchema").is_none());
+        assert_eq!(
+            tool["inputSchema"]["properties"]
+                .get("acknowledged")
+                .is_some(),
+            trading
+        );
+    }
+    let failed = session.request(
+        3,
+        "tools/call",
+        json!({"name":"pascal_order_place","arguments":{
+            "owner":"11111111111111111111111111111111","symbol":"SIM_EVENT_1.MARKET_1",
+            "side":"BID","price":"0.5","size":"1","client_order_id":"42","acknowledged":true
+        }}),
+    );
+    assert_eq!(failed["result"]["isError"], true);
+    assert_eq!(
+        failed["result"]["structuredContent"]["error"]["code"],
+        "USAGE"
+    );
+    drop(session);
+    fs::remove_dir_all(dir).expect("remove test files");
 }

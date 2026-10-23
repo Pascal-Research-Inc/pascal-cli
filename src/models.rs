@@ -623,6 +623,24 @@ pub struct Page<T> {
     pub next_cursor: Option<String>,
 }
 
+/// Result of placing an order, including any immediate executions.
+#[derive(Deserialize, JsonSchema)]
+pub struct Placement {
+    /// Resulting order state.
+    pub order: Order,
+    /// Executions that occurred during placement.
+    pub fills: Vec<Fill>,
+    /// Reason for an order update, when supplied by the exchange.
+    pub update_reason: Option<String>,
+}
+
+/// Resting orders canceled in one market by a mass cancel.
+#[derive(Deserialize, JsonSchema)]
+pub struct Cancellation {
+    /// Final state of each affected resting order.
+    pub orders: Vec<Order>,
+}
+
 impl Market {
     /// Contracts traded in 24 hours, counting each trade once by its taker side.
     pub fn volume_24h(&self) -> Option<u128> {

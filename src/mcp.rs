@@ -1,4 +1,4 @@
-//! Read-only stdio adapter using the same catalog, parameter decoding, and operations as the CLI.
+//! Stdio adapter using the same catalog, parameter decoding, and operations as the CLI.
 
 use std::{sync::Arc, time::Duration};
 
@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::api::{Client, READ_URL};
 use crate::cli::Command;
 use crate::commands::{self, schema};
+use crate::credentials::{self, Credentials};
 use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
 use crate::response::Failure;
@@ -20,48 +21,83 @@ use crate::response::Failure;
 pub struct Server {
     client: Client,
     tools: Vec<(Tool, String)>,
+    credentials: Option<Credentials>,
 }
 
 impl Server {
     pub fn new(client: Client) -> Self {
+        Self::build(client, None)
+    }
+
+    /// Enable the three order tools; each call still requires acknowledgement.
+    pub fn with_trading(client: Client, credentials: Credentials) -> Self {
+        Self::build(client, Some(credentials))
+    }
+
+    fn build(client: Client, credentials: Option<Credentials>) -> Self {
         let catalog = schema::run(&SchemaParams { command: vec![] }).expect("operation catalog");
         let tools = catalog
             .data
             .commands
             .into_iter()
-            .filter(|c| c.read_only && c.network_required)
+            .filter(|c| c.network_required && (c.read_only || credentials.is_some()))
             .map(|c| {
-                let name = format!("pascal_{}", c.command.replace(' ', "_"));
+                let name = format!("pascal_{}", c.command.replace([' ', '-'], "_"));
+                let mut input = c.input;
+                if c.command.starts_with("order ") {
+                    input["properties"]["acknowledged"] = json!({"type":"boolean", "const":true,
+                        "description":"Set true to acknowledge submitting this order operation."});
+                    input["required"]
+                        .as_array_mut()
+                        .expect("required order inputs")
+                        .push(json!("acknowledged"));
+                }
                 let tool = Tool::new(
                     name,
                     c.description,
-                    Arc::new(c.input.as_object().expect("input schema").clone()),
+                    Arc::new(input.as_object().expect("input schema").clone()),
                 )
-                .with_annotations(ToolAnnotations::new().read_only(true).destructive(false));
+                .with_annotations(
+                    ToolAnnotations::new()
+                        .read_only(c.read_only)
+                        .destructive(!c.read_only),
+                );
                 (tool, c.command)
             })
             .collect();
-        Self { client, tools }
+        Self {
+            client,
+            tools,
+            credentials,
+        }
     }
 
     /// Unknown tools are protocol errors; parameter and API failures are tool results.
     pub async fn call(
         &self,
         name: &str,
-        arguments: Map<String, Value>,
+        mut arguments: Map<String, Value>,
     ) -> Result<CallToolResult, ErrorData> {
         let (_, command) = self
             .tools
             .iter()
             .find(|(t, _)| t.name == name)
             .ok_or_else(|| ErrorData::invalid_params(format!("Unknown tool: {name}"), None))?;
-        let input = command
-            .split(' ')
-            .rev()
-            .fold(Value::Object(arguments), |args, key| json!({(key): args}));
-        let result = match serde_json::from_value::<Command>(input) {
-            Ok(command) => commands::execute(&self.client, &command).await,
-            Err(error) => Err(CliError::usage(error.to_string())),
+        let result = if command.starts_with("order ")
+            && arguments.remove("acknowledged") != Some(Value::Bool(true))
+        {
+            Err(CliError::usage("Order tools require acknowledged: true"))
+        } else {
+            let input = command
+                .split(' ')
+                .rev()
+                .fold(Value::Object(arguments), |args, key| json!({(key): args}));
+            match serde_json::from_value::<Command>(input) {
+                Ok(command) => {
+                    commands::execute(&self.client, &command, self.credentials.as_ref()).await
+                }
+                Err(error) => Err(CliError::usage(error.to_string())),
+            }
         };
         match result {
             Ok(result) => serde_json::to_value(result).map(CallToolResult::structured),
@@ -75,9 +111,13 @@ impl Server {
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
+        let instructions = match &self.credentials {
+            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Supply that owner explicitly and include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; inspect account orders and fills using error.details before another write. One cached snapshot cannot prove rejection. Results match CLI JSON. History returns one page; pass data.next_cursor as before_cursor.", credentials.owner),
+            None => "Public Pascal reads only. Results match CLI JSON, including freshness metadata. History returns one page; pass data.next_cursor as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
+        };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("pascal", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Public Pascal reads only. Results match CLI JSON, including freshness metadata. Historical calls return one page; pass data.next_cursor as before_cursor to continue. Snapshots may be cached. No credentials or signing tools are available.")
+            .with_instructions(instructions)
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
@@ -114,8 +154,20 @@ impl ServerHandler for Server {
     }
 }
 
-pub async fn run(timeout: Duration) -> Result<(), CliError> {
-    let server = Server::new(Client::new(READ_URL, timeout)?);
+pub async fn run(
+    timeout: Duration,
+    enable_trading: bool,
+    config: Option<&std::path::Path>,
+) -> Result<(), CliError> {
+    let client = Client::new(READ_URL, timeout)?;
+    let server = if enable_trading {
+        Server::with_trading(
+            client,
+            Credentials::load(&credentials::config_path(config)?)?,
+        )
+    } else {
+        Server::new(client)
+    };
     let service = server
         .serve(rmcp::transport::stdio())
         .await

@@ -1,6 +1,6 @@
 //! Command line adapter: parsing, output selection, and process exit status.
 
-use std::io;
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -31,19 +31,56 @@ async fn main() -> ExitCode {
             return report(&cli::usage_error(&error), format);
         }
     };
-    if matches!(cli.command, cli::Command::Mcp) {
-        return match pascal_cli::mcp::run(std::time::Duration::from_secs(cli.global.timeout.get()))
-            .await
+    if let cli::Command::Mcp(params) = &cli.command {
+        return match pascal_cli::mcp::run(
+            std::time::Duration::from_secs(cli.global.timeout.get()),
+            params.enable_trading,
+            cli.global.config.as_deref(),
+        )
+        .await
         {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => report(&error, OutputFormat::Table),
         };
     }
     let format = OutputFormat::resolve(cli.global.output);
+    if let cli::Command::Order(command) = &cli.command
+        && let Err(error) = authorize(command, cli.global.yes)
+    {
+        return report(&error, format);
+    }
     match commands::run(&cli).await {
         Ok(result) => finish(output::print_success(&result, format), format),
         Err(error) => report(&error, format),
     }
+}
+
+fn authorize(command: &cli::OrderCommand, yes: bool) -> Result<(), CliError> {
+    command.validate()?;
+    if yes {
+        return Ok(());
+    }
+    if !io::stdin().is_terminal() {
+        return Err(CliError::usage(
+            "order writes require --yes when stdin is not a terminal",
+        ));
+    }
+    let summary = serde_json::to_string_pretty(command).expect("public order parameters");
+    let mut stderr = io::stderr().lock();
+    writeln!(
+        stderr,
+        "Submit this order operation to production?\n{summary}\nConfirm [y/N]:"
+    )
+    .map_err(CliError::output)?;
+    stderr.flush().map_err(CliError::output)?;
+    let mut answer = String::new();
+    io::stdin()
+        .read_line(&mut answer)
+        .map_err(CliError::output)?;
+    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        return Err(CliError::usage("order operation cancelled"));
+    }
+    Ok(())
 }
 
 fn finish(result: io::Result<()>, format: OutputFormat) -> ExitCode {

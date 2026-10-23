@@ -22,3 +22,14 @@ JavaScript's exact integer range to verify lossless JSON output.
 Tests add unknown fields, explicit nulls, and opaque cursors at runtime to check
 compatibility. To refresh a response example, copy the JSON block from its public
 documentation section. Update the local response types and run `just ci`.
+
+`signing.json` contains the public Place Order, Cancel Order, and Mass Cancel
+request examples and test vectors from
+[Request Signing](https://docs.pascal.trade/llms/request-signing.txt), retrieved on
+2026-10-23. The private seeds in those published vectors are test values only.
+Tests compare both permit bytes and signatures against them.
+
+`writes.json` contains the first success envelope from each public Place And
+Replace Orders, Cancel Orders, and Mass Cancel Orders response example. Tests
+submit only one item per request, matching that fixture size. Tests send writes
+only to local mock servers.

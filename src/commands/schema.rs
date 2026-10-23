@@ -6,9 +6,11 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{VersionResult, accounts, markets};
+use super::{IdentityResult, VersionResult, accounts, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
+use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
+use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
@@ -66,6 +68,8 @@ struct Definition {
     input: fn() -> Value,
     output: fn() -> Value,
     network: bool,
+    read_only: bool,
+    auth: bool,
 }
 
 impl Definition {
@@ -75,7 +79,18 @@ impl Definition {
             input: schema::<P>,
             output: schema::<R::Data>,
             network,
+            read_only: true,
+            auth: false,
         }
+    }
+
+    fn mutating(mut self) -> Self {
+        self.read_only = false;
+        self
+    }
+    fn authenticated(mut self) -> Self {
+        self.auth = true;
+        self
     }
 }
 
@@ -90,7 +105,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 11] {
+fn definitions() -> [Definition; 16] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -105,6 +120,18 @@ fn definitions() -> [Definition; 11] {
             true,
         ),
         Definition::new::<EmptyParams, VersionResult>(&["version"], false),
+        Definition::new::<ConfigureParams, IdentityResult>(&["auth", "configure"], false)
+            .mutating(),
+        Definition::new::<EmptyParams, IdentityResult>(&["auth", "status"], false).authenticated(),
+        Definition::new::<PlaceParams, orders::PlaceResult>(&["order", "place"], true)
+            .mutating()
+            .authenticated(),
+        Definition::new::<CancelParams, orders::CancelResult>(&["order", "cancel"], true)
+            .mutating()
+            .authenticated(),
+        Definition::new::<CancelAllParams, orders::CancelAllResult>(&["order", "cancel-all"], true)
+            .mutating()
+            .authenticated(),
         Definition::new::<SchemaParams, Success<Catalog>>(&["schema"], false),
     ]
 }
@@ -145,8 +172,8 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
             args: describe_args(command, false),
             input: (def.input)(),
             output: (def.output)(),
-            read_only: true,
-            auth_required: false,
+            read_only: def.read_only,
+            auth_required: def.auth,
             network_required: def.network,
             examples,
         });

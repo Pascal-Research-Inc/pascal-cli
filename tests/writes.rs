@@ -1,0 +1,370 @@
+//! Order contracts and uncertain outcomes tested entirely against local API mocks.
+
+use std::time::Duration;
+
+use clap::Parser;
+use pascal_cli::{
+    api::Client,
+    cli::{Cli, Command, OrderCommand},
+    commands,
+    credentials::Credentials,
+    mcp::Server,
+    output::{self, OutputFormat},
+    params::SchemaParams,
+    signing,
+};
+use ring::signature::{ED25519, UnparsedPublicKey};
+use rmcp::ServerHandler;
+use serde_json::{Value, json};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
+
+const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
+const SYMBOL: &str = "SIM_EVENT_1.MARKET_1";
+
+fn credentials() -> Credentials {
+    Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key")
+}
+fn client(server: &MockServer, timeout: Duration) -> Client {
+    Client::new(&server.uri(), timeout)
+        .expect("client")
+        .with_write_url(&server.uri())
+}
+fn place() -> OrderCommand {
+    serde_json::from_value(json!({"place":{"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.55","size":"10","client_order_id":"42"}})).expect("place")
+}
+
+#[tokio::test]
+async fn cli_and_enabled_mcp_share_signed_requests_results_and_schemas() {
+    let examples: Value =
+        serde_json::from_str(include_str!("fixtures/writes.json")).expect("examples");
+    let vectors: Value =
+        serde_json::from_str(include_str!("fixtures/signing.json")).expect("vectors");
+    let catalog = commands::schema::run(&SchemaParams { command: vec![] }).expect("catalog");
+    for (sample, command_name, endpoint, args) in [
+        (
+            "place",
+            "place",
+            "/api/v1/orders",
+            vec![
+                "place",
+                SYMBOL,
+                "--owner",
+                OWNER,
+                "--side",
+                "bid",
+                "--price",
+                "0.55",
+                "--size",
+                "10",
+                "--client-order-id",
+                "42",
+            ],
+        ),
+        (
+            "cancel",
+            "cancel",
+            "/api/v1/cancels",
+            vec!["cancel", "--owner", OWNER, "--client-order-id", "42"],
+        ),
+        (
+            "cancel_all",
+            "cancel-all",
+            "/api/v1/mass-cancels",
+            vec!["cancel-all", SYMBOL, "--owner", OWNER],
+        ),
+    ] {
+        let server = MockServer::start().await;
+        let mut payload = examples[sample].clone();
+        payload[0]["data"]["future_field"] = json!({"value":null});
+        payload[0]["server_receive_time_ms"] = json!("1731536000001");
+        Mock::given(method("POST"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&payload))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let cli = Cli::try_parse_from(["pascal", "order"].into_iter().chain(args)).expect("CLI");
+        let credentials = credentials();
+        let result = commands::execute(
+            &client(&server, Duration::from_secs(1)),
+            &cli.command,
+            Some(&credentials),
+        )
+        .await
+        .expect("write");
+        let value = serde_json::to_value(&result).expect("JSON");
+        assert_eq!(value["data"], payload[0]["data"]);
+        assert_eq!(value["meta"]["seq"], payload[0]["seq"]);
+        assert_eq!(
+            value["meta"]["server_receive_time_ms"],
+            payload[0]["server_receive_time_ms"]
+        );
+        let mut human = Vec::new();
+        output::write_success(&mut human, &result, OutputFormat::Table).expect("human view");
+        assert!(!human.is_empty());
+        let mut input = vectors[sample]["request"].clone();
+        input.as_object_mut().expect("object").remove("auth");
+        input["owner"] = json!(OWNER);
+        // Use the same initial limit order for both callers.
+        if sample == "place" {
+            input = json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.55","size":"10","client_order_id":"42"});
+        }
+        input["acknowledged"] = json!(true);
+        let name = format!("pascal_order_{}", command_name.replace('-', "_"));
+        let mcp =
+            Server::with_trading(client(&server, Duration::from_secs(1)), self::credentials());
+        let tool = mcp.get_tool(&name).expect("opt-in tool");
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .expect("annotations")
+                .read_only_hint,
+            Some(false)
+        );
+        jsonschema::validator_for(&Value::Object(tool.input_schema.as_ref().clone()))
+            .expect("input schema")
+            .validate(&input)
+            .expect("input");
+        let called = mcp
+            .call(&name, input.as_object().expect("args").clone())
+            .await
+            .expect("call");
+        assert_eq!(called.is_error, Some(false));
+        assert_eq!(called.structured_content.as_ref(), Some(&value));
+        let schema = catalog
+            .data
+            .commands
+            .iter()
+            .find(|c| c.command == format!("order {command_name}"))
+            .expect("catalog entry");
+        assert!(!schema.read_only && schema.auth_required && schema.network_required);
+        jsonschema::validator_for(&catalog.data.success)
+            .expect("envelope")
+            .validate(&value)
+            .expect("success");
+        jsonschema::validator_for(&schema.output)
+            .expect("data schema")
+            .validate(&value["data"])
+            .expect("data");
+        for request in server.received_requests().await.expect("requests") {
+            let body: Value = serde_json::from_slice(&request.body).expect("body");
+            assert_eq!(body.as_array().expect("batch").len(), 1);
+            let auth = &body[0]["auth"];
+            assert_eq!(auth["owner"], OWNER);
+            let timestamp = auth["client_ts_ms"]
+                .as_str()
+                .expect("timestamp")
+                .parse()
+                .expect("u64");
+            let mut parameters = body[0].clone();
+            parameters.as_object_mut().expect("object").remove("auth");
+            parameters["owner"] = auth["owner"].clone();
+            let command: OrderCommand = serde_json::from_value(json!({(command_name): parameters}))
+                .expect("wire parameters");
+            let bytes = signing::permit(&credentials, &command, timestamp).expect("permit");
+            let signature = bs58::decode(auth["signature"].as_str().expect("signature"))
+                .into_vec()
+                .expect("base58");
+            UnparsedPublicKey::new(&ED25519, credentials.public_key())
+                .verify(&bytes, &signature)
+                .expect("valid wire signature");
+        }
+    }
+}
+
+#[tokio::test]
+async fn every_order_tool_requires_literal_true_acknowledgement() {
+    let server = MockServer::start().await;
+    let mcp = Server::with_trading(client(&server, Duration::from_secs(1)), credentials());
+    for (name, input) in [
+        (
+            "pascal_order_place",
+            json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"42"}),
+        ),
+        (
+            "pascal_order_cancel",
+            json!({"owner":OWNER,"client_order_id":"42"}),
+        ),
+        (
+            "pascal_order_cancel_all",
+            json!({"owner":OWNER,"symbol":SYMBOL}),
+        ),
+    ] {
+        let tool = mcp.get_tool(name).expect("order tool");
+        let schema = jsonschema::validator_for(&Value::Object(tool.input_schema.as_ref().clone()))
+            .expect("input schema");
+        for acknowledgement in [
+            None,
+            Some(json!(false)),
+            Some(json!("true")),
+            Some(json!(1)),
+            Some(Value::Null),
+        ] {
+            let mut arguments = input.as_object().expect("arguments").clone();
+            if let Some(value) = acknowledgement {
+                arguments.insert("acknowledged".into(), value);
+            }
+            assert!(!schema.is_valid(&Value::Object(arguments.clone())));
+            let result = mcp.call(name, arguments).await.expect("tool result");
+            assert_eq!(result.is_error, Some(true));
+            let error = result.structured_content.expect("structured error");
+            assert_eq!(error["error"]["code"], "USAGE");
+            assert_eq!(
+                error["error"]["message"],
+                "Order tools require acknowledged: true"
+            );
+        }
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .expect("requests")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
+    for (status, body, code) in [
+        (
+            200,
+            json!([{"status":"error","data":{"code":"DUPLICATE_CLIENT_ORDER_ID","message":"already open"}}]),
+            "DUPLICATE_CLIENT_ORDER_ID",
+        ),
+        (
+            401,
+            json!({"status":"error","data":{"code":"UNAUTHORIZED_SIGNER","message":"not authorized"}}),
+            "UNAUTHORIZED_SIGNER",
+        ),
+        (
+            503,
+            json!({"status":"error","data":{"code":"TIMEOUT","message":"unknown"}}),
+            "WRITE_OUTCOME_UNKNOWN",
+        ),
+        (
+            500,
+            json!({"status":"error","data":{"code":"INTERNAL_ERROR","message":"unknown"}}),
+            "WRITE_OUTCOME_UNKNOWN",
+        ),
+        (200, json!([]), "WRITE_OUTCOME_UNKNOWN"),
+        (
+            200,
+            json!([{"status":"success","data":{}}]),
+            "WRITE_OUTCOME_UNKNOWN",
+        ),
+        (502, json!({"error":"gateway"}), "WRITE_OUTCOME_UNKNOWN"),
+        (307, json!({}), "WRITE_OUTCOME_UNKNOWN"),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/orders"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .insert_header("Location", "/redirected")
+                    .set_body_json(body),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let command = Command::Order(place());
+        let error = match commands::execute(
+            &client(&server, Duration::from_secs(1)),
+            &command,
+            Some(&credentials()),
+        )
+        .await
+        {
+            Err(e) => e,
+            Ok(_) => panic!("expected rejection"),
+        };
+        assert_eq!(error.code, code);
+        assert!(!error.retryable);
+        assert_eq!(
+            error.details.as_ref().expect("reference")["parameters"]["client_order_id"],
+            "42"
+        );
+        let text = serde_json::to_string(&error).expect("error JSON");
+        assert!(!text.contains("signature") && !text.contains("private_key"));
+        assert_eq!(server.received_requests().await.expect("requests").len(), 1);
+    }
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/orders"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(150)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let error = match commands::execute(
+        &client(&server, Duration::from_millis(30)),
+        &Command::Order(place()),
+        Some(&credentials()),
+    )
+    .await
+    {
+        Err(e) => e,
+        Ok(_) => panic!("expected timeout"),
+    };
+    assert_eq!(error.code, "WRITE_OUTCOME_UNKNOWN");
+    assert!(!error.retryable);
+}
+
+#[tokio::test]
+async fn disabled_tools_invalid_parameters_and_wrong_owners_never_send_requests() {
+    let server = MockServer::start().await;
+    let readonly = Server::new(client(&server, Duration::from_secs(1)));
+    assert!(readonly.get_tool("pascal_order_place").is_none());
+    assert!(
+        readonly
+            .call(
+                "pascal_order_place",
+                json!({}).as_object().expect("args").clone()
+            )
+            .await
+            .is_err()
+    );
+    let mcp = Server::with_trading(client(&server, Duration::from_secs(1)), credentials());
+    for mut input in [
+        json!({"owner":"11111111111111111111111111111111","symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"42"}),
+        json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.1234567","size":"1","client_order_id":"42"}),
+        json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"0","client_order_id":"42"}),
+        json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"18446744073709551615"}),
+        json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"42","tif":"GTT"}),
+        json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"42","allow_missing_replace":true}),
+    ] {
+        input["acknowledged"] = json!(true);
+        let result = mcp
+            .call(
+                "pascal_order_place",
+                input.as_object().expect("args").clone(),
+            )
+            .await
+            .expect("tool result");
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.expect("error")["error"]["code"],
+            "USAGE"
+        );
+    }
+    let result = mcp
+        .call(
+            "pascal_order_cancel",
+            json!({"owner":OWNER,"order_id":"1","client_order_id":"2","acknowledged":true})
+                .as_object()
+                .expect("args")
+                .clone(),
+        )
+        .await
+        .expect("result");
+    assert_eq!(result.is_error, Some(true));
+    assert!(
+        server
+            .received_requests()
+            .await
+            .expect("requests")
+            .is_empty()
+    );
+}

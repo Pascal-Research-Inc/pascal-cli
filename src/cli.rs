@@ -2,15 +2,18 @@
 
 use std::ffi::OsString;
 use std::num::NonZeroU64;
+use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand, ValueEnum};
 
+use crate::credentials::ConfigureParams;
 use crate::error::CliError;
 use crate::output::OutputFormat;
+use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
@@ -19,6 +22,15 @@ use crate::params::{
 #[derive(Debug, clap::Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GlobalArgs {
+    /// Configuration file (default: $XDG_CONFIG_HOME/pascal/config.json or ~/.config/pascal/config.json).
+    #[arg(long, global = true, env = "PASCAL_CLI_CONFIG")]
+    pub config: Option<PathBuf>,
+
+    /// Authorize an order write without an interactive confirmation.
+    #[arg(long, global = true)]
+    #[serde(default)]
+    pub yes: bool,
+
     /// Output format (default: table on a terminal, JSON otherwise).
     #[arg(short, long, global = true, value_enum, env = "PASCAL_CLI_OUTPUT")]
     #[serde(default)]
@@ -58,8 +70,14 @@ pub enum Command {
     /// Read public account state and history
     #[command(subcommand)]
     Account(AccountCommand),
-    /// Serve read-only tools over MCP stdio
-    Mcp,
+    /// Configure or inspect a local trading identity
+    #[command(subcommand)]
+    Auth(AuthCommand),
+    /// Place or cancel orders using the configured trading key
+    #[command(subcommand)]
+    Order(OrderCommand),
+    /// Serve tools over MCP stdio; trading requires explicit opt-in
+    Mcp(McpParams),
     /// Show the installed CLI and JSON contract versions
     Version,
     /// Describe commands, validated inputs, and JSON output schemas offline
@@ -67,6 +85,53 @@ pub enum Command {
   pascal schema
   pascal schema market list")]
     Schema(SchemaParams),
+}
+
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthCommand {
+    /// Store an owner and key-file reference; does not register the key on the exchange
+    Configure(ConfigureParams),
+    /// Show the configured owner and derived signer without exposing secrets
+    Status,
+}
+
+#[derive(Debug, clap::Args, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpParams {
+    /// Expose and authorize order tools using the configured trading key.
+    #[arg(long)]
+    #[serde(default)]
+    pub enable_trading: bool,
+}
+
+#[derive(Debug, Subcommand, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OrderCommand {
+    /// Place a limit order, optionally replacing an existing client order ID
+    Place(PlaceParams),
+    /// Cancel one order by client ID or exchange ID
+    Cancel(CancelParams),
+    /// Cancel all of the owner's resting orders in one market, across all trading keys
+    CancelAll(CancelAllParams),
+}
+
+impl OrderCommand {
+    pub fn owner(&self) -> &crate::params::Owner {
+        match self {
+            Self::Place(p) => &p.owner,
+            Self::Cancel(p) => &p.owner,
+            Self::CancelAll(p) => &p.owner,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), CliError> {
+        match self {
+            Self::Place(p) => p.validate(),
+            Self::Cancel(p) => p.validate(),
+            Self::CancelAll(_) => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Subcommand, Deserialize)]

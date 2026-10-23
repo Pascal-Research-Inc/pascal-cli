@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod markets;
+pub mod orders;
 pub mod schema;
 
 #[cfg(test)]
@@ -13,7 +14,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{AccountCommand, Cli, Command, MarketCommand};
+use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
+use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
 use crate::response::{SCHEMA_VERSION, Success};
 
@@ -25,6 +27,7 @@ pub struct Version {
 }
 
 pub type VersionResult = Success<Version>;
+pub type IdentityResult = Success<Identity>;
 
 /// Results stay typed until a transport adapter serializes them.
 #[derive(Serialize)]
@@ -40,6 +43,10 @@ pub enum CommandResult {
     AccountTransfers(Box<accounts::TransfersResult>),
     Version(VersionResult),
     Schema(Box<Success<schema::Catalog>>),
+    Identity(IdentityResult),
+    OrderPlace(Box<orders::PlaceResult>),
+    OrderCancel(Box<orders::CancelResult>),
+    OrderCancelAll(Box<orders::CancelAllResult>),
 }
 
 pub async fn run(cli: &Cli) -> Result<CommandResult, CliError> {
@@ -57,13 +64,30 @@ async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
             version: env!("CARGO_PKG_VERSION").into(),
             schema_version: SCHEMA_VERSION,
         }))),
-        Command::Mcp => Err(CliError::usage("mcp is a stdio service")),
-        Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command).await,
+        Command::Auth(command) => {
+            let path = credentials::config_path(cli.global.config.as_deref())?;
+            let identity = match command {
+                AuthCommand::Configure(params) => credentials::configure(params, &path)?,
+                AuthCommand::Status => Credentials::load(&path)?.identity(),
+            };
+            Ok(CommandResult::Identity(Success::new(identity)))
+        }
+        Command::Order(_) => {
+            let credentials =
+                Credentials::load(&credentials::config_path(cli.global.config.as_deref())?)?;
+            execute(&client()?, &cli.command, Some(&credentials)).await
+        }
+        Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
+        Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command, None).await,
     }
 }
 
 /// The CLI and MCP both dispatch through these same typed operations.
-pub async fn execute(client: &Client, command: &Command) -> Result<CommandResult, CliError> {
+pub async fn execute(
+    client: &Client,
+    command: &Command,
+    credentials: Option<&Credentials>,
+) -> Result<CommandResult, CliError> {
     match command {
         Command::Market(command) => match command {
             MarketCommand::List(p) => markets::list(client, p)
@@ -96,8 +120,13 @@ pub async fn execute(client: &Client, command: &Command) -> Result<CommandResult
                 .await
                 .map(|r| CommandResult::AccountTransfers(Box::new(r))),
         },
-        Command::Schema(_) | Command::Version | Command::Mcp => {
-            Err(CliError::usage("expected a read operation"))
+        Command::Order(command) => {
+            let credentials =
+                credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;
+            orders::execute(client, credentials, command).await
+        }
+        Command::Schema(_) | Command::Version | Command::Mcp(_) | Command::Auth(_) => {
+            Err(CliError::usage("expected an API operation"))
         }
     }
 }

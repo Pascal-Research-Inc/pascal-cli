@@ -1,4 +1,4 @@
-//! Public read API transport: bounded requests, envelope decoding, and errors.
+//! Public API transport: bounded requests, envelope decoding, and errors.
 
 use std::time::Duration;
 
@@ -11,10 +11,12 @@ use serde_json::Value;
 use crate::error::{Category, CliError};
 
 pub const READ_URL: &str = "https://data.pascal.trade";
+pub const WRITE_URL: &str = "https://trade.pascal.trade";
 
 pub struct Client {
     http: reqwest::Client,
     read_url: String,
+    write_url: String,
 }
 
 /// Freshness of the data, copied from the API response as exact strings.
@@ -29,6 +31,9 @@ pub struct Freshness {
     /// API server time of the response, in Unix milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_time_ms: Option<String>,
+    /// API arrival timestamp, when provided on write responses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_receive_time_ms: Option<String>,
 }
 
 pub struct Fetched<T> {
@@ -82,12 +87,60 @@ impl Client {
             // Covers connecting and reading the complete response body.
             .timeout(timeout)
             .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| CliError::new(Category::Internal, "HTTP_CLIENT", error.to_string()))?;
         Ok(Self {
             http,
             read_url: read_url.trim_end_matches('/').to_owned(),
+            write_url: WRITE_URL.into(),
         })
+    }
+
+    /// Inject a write endpoint for local contract tests; the binary uses production.
+    pub fn with_write_url(mut self, url: &str) -> Self {
+        self.write_url = url.trim_end_matches('/').into();
+        self
+    }
+
+    /// Submit exactly one signed item and unwrap its batch envelope. Never retries.
+    pub async fn write<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<Fetched<T>, CliError> {
+        let response = self
+            .http
+            .post(format!("{}{path}", self.write_url))
+            .json(body)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        let status = response.status();
+        let bytes = response.bytes().await.map_err(transport_error)?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|_| http_or_invalid(status))?;
+        let envelope = match value {
+            Value::Array(mut items) if items.len() == 1 => items.remove(0),
+            // Request-level rejections use a single error envelope instead of a batch.
+            Value::Object(_) if value["status"] == "error" => value,
+            _ => return Err(http_or_invalid(status)),
+        };
+        let envelope: Envelope<T> =
+            serde_json::from_value(envelope).map_err(|_| http_or_invalid(status))?;
+        match envelope.result {
+            ApiResult::Success(data) if status.is_success() => Ok(Fetched {
+                data,
+                freshness: envelope.freshness,
+            }),
+            ApiResult::Success(_) => Err(http_error(status)),
+            ApiResult::Error { code, message } => {
+                let mut error = api_error(status, code, message);
+                if status.is_server_error() {
+                    error.category = Category::Unavailable;
+                }
+                Err(error)
+            }
+        }
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Fetched<T>, CliError> {
@@ -149,6 +202,18 @@ impl Client {
             ApiResult::Success(_) => Err(http_error(status)),
             ApiResult::Error { code, message } => Err(api_error(status, code, message)),
         }
+    }
+}
+
+fn http_or_invalid(status: StatusCode) -> CliError {
+    if status.is_success() {
+        CliError::new(
+            Category::Api,
+            "INVALID_RESPONSE",
+            "Invalid write response; the operation may have applied",
+        )
+    } else {
+        http_error(status)
     }
 }
 

@@ -1,0 +1,77 @@
+//! Signed, single-item order writes. Unknown outcomes are never automatically retried.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::de::DeserializeOwned;
+
+use super::CommandResult;
+use crate::{
+    api::{Client, Raw},
+    cli::OrderCommand,
+    credentials::Credentials,
+    error::{Category, CliError},
+    models::{Cancellation, Order, Placement},
+    response::Success,
+    signing,
+};
+
+pub type PlaceResult = Success<Raw<Placement>>;
+pub type CancelResult = Success<Raw<Order>>;
+pub type CancelAllResult = Success<Raw<Cancellation>>;
+
+pub async fn execute(
+    client: &Client,
+    credentials: &Credentials,
+    command: &OrderCommand,
+) -> Result<CommandResult, CliError> {
+    let timestamp = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| {
+                CliError::new(
+                    Category::Internal,
+                    "CLOCK",
+                    "system clock is before the Unix epoch",
+                )
+            })?
+            .as_millis(),
+    )
+    .map_err(|_| CliError::new(Category::Internal, "CLOCK", "timestamp overflow"))?;
+    let request = signing::sign(credentials, command, timestamp)?;
+    match command {
+        OrderCommand::Place(_) => send(client, &request)
+            .await
+            .map(|r| CommandResult::OrderPlace(Box::new(r))),
+        OrderCommand::Cancel(_) => send(client, &request)
+            .await
+            .map(|r| CommandResult::OrderCancel(Box::new(r))),
+        OrderCommand::CancelAll(_) => send(client, &request)
+            .await
+            .map(|r| CommandResult::OrderCancelAll(Box::new(r))),
+    }
+}
+
+async fn send<T: DeserializeOwned>(
+    client: &Client,
+    request: &signing::SignedRequest,
+) -> Result<Success<T>, CliError> {
+    match client.write(request.path, &request.body).await {
+        Ok(fetched) => Ok(Success::fetched(fetched)),
+        Err(mut error) => {
+            let mut details = request.reference.clone();
+            // A missing or untrustworthy acknowledgement cannot establish whether a write applied.
+            if matches!(error.category, Category::Network | Category::Unavailable)
+                || error.code.starts_with("HTTP_")
+                || error.code == "INVALID_RESPONSE"
+            {
+                details["cause_code"] = error.code.clone().into();
+                error.category = Category::UnknownOutcome;
+                error.code = "WRITE_OUTCOME_UNKNOWN".into();
+                error.message = "The write may have applied. Inspect account orders and fills using the request details before submitting another write; absence from one cached snapshot is not proof of rejection.".into();
+            }
+            error.retryable = false;
+            error.details = Some(Box::new(details));
+            Err(error)
+        }
+    }
+}

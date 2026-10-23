@@ -7,7 +7,8 @@ testing, and generating schemas require only this repository and public dependen
 
 Read market data, account snapshots, and account history through Pascal's public
 API. These commands require no credentials. Agents can use the same operations
-through the built-in read-only MCP server.
+through the built-in MCP server. Order writes use an explicitly configured trading
+key; MCP trading is opt-in.
 
 ## Installation
 
@@ -107,6 +108,83 @@ Freshness metadata is preserved in `meta`; an account or book snapshot may be
 served from a short-lived cache. These are bounded REST reads, not live streams.
 The CLI does not fetch subsequent pages or retry automatically.
 
+## Trading
+
+Use an existing trading key authorized for your account. The
+[public onboarding instructions](https://docs.pascal.trade/llms/api.txt#generate-a-trading-key-in-the-browser)
+explain how to create one in the Pascal web app. Keep the owner's wallet private
+key separate; the CLI accepts a trading key for order placement and cancellation.
+
+Configure its existing file:
+
+```sh
+chmod 600 /path/to/trading-key
+pascal auth configure OWNER --key-file /path/to/trading-key
+pascal auth status
+```
+
+Key files contain either base58 text or a Solana JSON byte array: a 32-byte seed
+or 64-byte seed/public-key pair. On macOS and Linux, group and other permissions
+must be disabled. The CLI checks that a keypair's public half matches its seed.
+
+The configuration stores only the owner and absolute key-file path. Its default
+location is `$XDG_CONFIG_HOME/pascal/config.json`, or
+`~/.config/pascal/config.json` when that variable is unset. Override it with
+`--config PATH` or `PASCAL_CLI_CONFIG`. `auth status` shows the locally derived
+public identity; it does not contact the exchange or verify key registration.
+`auth configure` does not register a key on the exchange.
+
+Each order command requires the owner explicitly and checks it against the
+configuration. These commands submit to production:
+
+```sh
+pascal order place EXAMPLE.ALICE --owner OWNER --side bid --price 0.55 --size 10 --client-order-id 1001
+pascal order cancel --owner OWNER --client-order-id 1001
+pascal order cancel --owner OWNER --order-id 987654321
+pascal order cancel-all EXAMPLE.ALICE --owner OWNER
+```
+
+An interactive terminal shows the operation and asks for confirmation. Scripts
+must pass `--yes` to authorize submission; `--yes` also skips the terminal prompt.
+Choose an explicit client order ID below `18446744073709551615`, unique across
+the owner's open orders. Prices use exact decimal strings, never floating point.
+
+Placement supports limit orders with `--tif gtc|gtt|ioc` (default `gtc`),
+`--post-only`, and `--reduce-only`. GTT requires `--expires-ts-ms`; other time-in-force
+values forbid it. Atomic replacement uses `--replace-client-order-id` and optionally
+one of `--allow-missing-replace` or `--replace-with-open-size`. Builder attribution
+and market orders are not included in this stage.
+
+`cancel-all` targets **one market**, across all of the owner's trading keys.
+Its timestamp also affects orders in flight; see the
+[public mass-cancel semantics](https://docs.pascal.trade/llms/api.txt#mass-cancel-orders).
+
+Requests use the documented production permit format, Ed25519 signatures, the
+local Unix millisecond clock, and a 5,000 ms receive window. Keep the system clock
+synchronized. Each call sends one signed item and unwraps its batch response;
+HTTP success alone does not establish that an order succeeded.
+
+### Uncertain write outcomes
+
+Writes are never retried or redirected. A timeout, lost acknowledgement, or
+unreadable response returns `WRITE_OUTCOME_UNKNOWN` with `retryable: false`.
+The operation may already have applied. Errors include public request details
+(owner, parameters, timestamp, and receive window) in `error.details`; table mode
+prints the same details on stderr. Private keys and signatures are excluded.
+
+Inspect account state and fills using the original owner, symbol, and client ID:
+
+```sh
+pascal account get OWNER --symbol EXAMPLE.ALICE -o json
+pascal account fills OWNER --symbol EXAMPLE.ALICE -o json
+```
+
+Snapshots may be cached, and fills may require pagination. An absent order in one
+snapshot does not prove rejection: it may have filled or already closed. Client
+order IDs are unique across open orders, so resubmitting after an order closes
+can create another order. Reconcile the original request before deciding on
+another write; the CLI does not automatically resolve ambiguous outcomes.
+
 ## Output
 
 On a terminal, commands print a fixed human-readable view. When stdout is piped, or
@@ -134,7 +212,7 @@ Failures exit with status 1:
 {"ok":false,"error":{"category":"not_found","code":"SYMBOL_NOT_FOUND","message":"Market not found: EXAMPLE.CAROL","retryable":false}}
 ```
 
-`code` is Pascal's API error code when the API returned one. Otherwise it is a CLI
+`code` is Pascal's API error code when the API returned a definite rejection. Otherwise it is a CLI
 code: `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`.
 `INVALID_RESPONSE` means the API returned data the CLI did not expect, such as a
 missing required field. Invalid arguments exit with status 2 and a structured
@@ -183,7 +261,7 @@ For a host that accepts an `mcpServers` configuration:
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
 ```
 
-The server exposes nine public read tools: market list, get, search, book, trades,
+The server exposes nine public read tools by default: market list, get, search, book, trades,
 and candles; account get, fills, and transfers. Names use the form
 `pascal_market_search`. Tool input schemas come from the same catalog as
 `pascal schema`, and calls use the same operations as the CLI. Tool definitions
@@ -193,9 +271,24 @@ returned as structured content, with a text fallback.
 API and validation failures set `isError`; unknown tool names are protocol errors.
 
 The server uses stdin/stdout exclusively for MCP messages, regardless of `-o`.
-`--timeout` applies to each API request. It supports neither signing nor mutations
-and needs no credentials. Closing stdin stops it. Existing CLI configuration files
-are not written or changed.
+`--timeout` applies to each API request. Public reads need no credentials.
+Closing stdin stops the server. MCP does not modify configuration files.
+
+To authorize trading tools, explicitly start the server with:
+
+```sh
+pascal mcp --enable-trading --config /path/to/config.json
+```
+
+This adds `pascal_order_place`, `pascal_order_cancel`, and
+`pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
+to submit these order operations with that configuration's trading key. The
+server reports the configured public owner in its instructions; every write must
+name that same owner. Trading tools are marked as mutating and require no terminal
+confirmation. Every order call must include `"acknowledged": true`, the MCP
+equivalent of CLI `--yes`. Missing, false, or non-boolean acknowledgements fail
+before signing or sending. Key material and configuration operations are not
+exposed as tools.
 
 ### Output compatibility
 
@@ -244,8 +337,10 @@ Register each command's parameter type, result alias, and network requirement in
 `src/commands/schema.rs`. Contract tests check catalog coverage against the command
 tree, validate actual results against their schemas, and exercise CLI/JSON input
 validation. API and MCP tests use public documentation examples and local mocks;
-they do not require production connectivity. The stdio test exercises a real MCP
-handshake and tool discovery through the binary.
+they do not require production connectivity. Signing tests match the public
+permit bytes and signatures. Write tests verify signatures, batch responses,
+rejections, uncertain outcomes, and single-attempt behavior. Stdio tests exercise
+both public-only and explicitly enabled trading servers through the binary.
 
 When the public API changes, update the affected response models from the public
 reference, refresh the examples in `tests/fixtures/`, and run `just ci`. Review

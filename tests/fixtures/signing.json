@@ -1,0 +1,75 @@
+{
+  "place": {
+    "request": {
+      "client_order_id": "42",
+      "replace_client_order_id": "43",
+      "symbol": "SIM_EVENT_1.MARKET_1",
+      "side": "BID",
+      "price": "0.550000",
+      "size": "10",
+      "tif": "GTT",
+      "post_only": true,
+      "reduce_only": true,
+      "allow_missing_replace": true,
+      "expires_ts_ms": "1731539600000",
+      "auth": {
+        "client_ts_ms": "1731536000000",
+        "recv_window_ms": "5000",
+        "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+        "signer": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+        "signature": "46gXGMwTxEckctHD3tjVyedhGG95VK2F97F3idkSYFR3WNEX4rG9g6g8KDTQPoxzLieudk8WHDXw7xNV3R2WwKCd"
+      }
+    },
+    "vector": {
+      "permit": "PlaceOrderPermit",
+      "signer_role": "trading_key",
+      "private_key_hex": "0808080808080808080808080808080808080808080808080808080808080808",
+      "public_key": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+      "deployment_id": 3,
+      "message_hex": "01010300881300000094962793010000ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca0a0000000000000070640800000000002a000000000000002b000000000000008082cd2793010000000000000000000000000000000000000000000000000000000000000000000053494d5f4556454e545f312e4d41524b45545f3100000000000000000000000000000000dcaf53738f1d5f06164660498a75888e7f0c78ed5f1bc17be1dd1cb3ccf53ce3000000010700000000000000",
+      "signature": "46gXGMwTxEckctHD3tjVyedhGG95VK2F97F3idkSYFR3WNEX4rG9g6g8KDTQPoxzLieudk8WHDXw7xNV3R2WwKCd"
+    }
+  },
+  "cancel": {
+    "request": {
+      "client_order_id": "42",
+      "auth": {
+        "client_ts_ms": "1731536000000",
+        "recv_window_ms": "5000",
+        "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+        "signer": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+        "signature": "591YziUjZzro24mamxgRrSDdYD71NpsDBmU4UGSyrBYbFiWzYaLjR9he1P5DP8djMKMJzHTsZzwRAagvLqgtiXnc"
+      }
+    },
+    "vector": {
+      "permit": "CancelOrderPermit",
+      "signer_role": "trading_key",
+      "private_key_hex": "0808080808080808080808080808080808080808080808080808080808080808",
+      "public_key": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+      "deployment_id": 3,
+      "message_hex": "01020300881300000094962793010000ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca00000000000000002a00000000000000",
+      "signature": "591YziUjZzro24mamxgRrSDdYD71NpsDBmU4UGSyrBYbFiWzYaLjR9he1P5DP8djMKMJzHTsZzwRAagvLqgtiXnc"
+    }
+  },
+  "cancel_all": {
+    "request": {
+      "symbol": "SIM_EVENT_1.MARKET_1",
+      "auth": {
+        "client_ts_ms": "1731536000000",
+        "recv_window_ms": "5000",
+        "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+        "signer": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+        "signature": "oLmkQxx9xLPK4QJnFhZUFEker5k5pbLregsYPgRrhrd9sEBYDuCtitUtFSVfhiJpTFHWAdmGk6zKDLpPtA3iegS"
+      }
+    },
+    "vector": {
+      "permit": "MassCancelPermit",
+      "signer_role": "trading_key",
+      "private_key_hex": "0808080808080808080808080808080808080808080808080808080808080808",
+      "public_key": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+      "deployment_id": 3,
+      "message_hex": "010a0300881300000094962793010000ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca000000000000000053494d5f4556454e545f312e4d41524b45545f31000000000000000000000000",
+      "signature": "oLmkQxx9xLPK4QJnFhZUFEker5k5pbLregsYPgRrhrd9sEBYDuCtitUtFSVfhiJpTFHWAdmGk6zKDLpPtA3iegS"
+    }
+  }
+}
