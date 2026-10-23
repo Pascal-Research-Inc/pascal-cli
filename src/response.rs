@@ -1,0 +1,69 @@
+//! Typed results and the versioned JSON contract, independent of rendering.
+
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use crate::api::Freshness;
+use crate::error::CliError;
+
+pub const SCHEMA_VERSION: u8 = 2;
+
+/// Successful command response.
+#[derive(Serialize, JsonSchema)]
+pub struct Success<T> {
+    #[schemars(extend("const" = true))]
+    ok: bool,
+    pub data: T,
+    pub meta: Meta,
+}
+
+impl<T> Success<T> {
+    pub fn new(data: T) -> Self {
+        Self {
+            ok: true,
+            data,
+            meta: Meta::default(),
+        }
+    }
+}
+
+/// Response metadata. Freshness values retain the API's exact string encoding.
+#[derive(Serialize, JsonSchema)]
+pub struct Meta {
+    /// Version of the CLI JSON contract, independent of the CLI release and API version.
+    #[schemars(extend("const" = SCHEMA_VERSION))]
+    schema_version: u8,
+    #[serde(flatten)]
+    pub freshness: Freshness,
+    /// Number of results before the local limit was applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    /// Whether the local limit omitted results.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
+}
+
+impl Default for Meta {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            freshness: Freshness::default(),
+            total: None,
+            truncated: None,
+        }
+    }
+}
+
+/// Failed command response, including argument validation failures.
+#[derive(Serialize, JsonSchema)]
+pub struct Failure<'a> {
+    #[schemars(extend("const" = false))]
+    ok: bool,
+    error: &'a CliError,
+}
+
+impl<'a> Failure<'a> {
+    pub fn new(error: &'a CliError) -> Self {
+        Self { ok: false, error }
+    }
+}

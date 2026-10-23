@@ -1,113 +1,292 @@
-//! Check the CLI's core output and exit-status contract through the real binary.
+//! Process contracts: streams, exit codes, offline discovery, and validated schemas.
 
-use std::process::{Command, Output};
+use std::collections::BTreeSet;
+use std::process::{Command, Output, Stdio};
 
+use clap::{CommandFactory, Parser};
+use pascal_cli::cli::Cli;
+use pascal_cli::commands::schema;
+use pascal_cli::params::{MarketGetParams, MarketListParams, SchemaParams};
 use serde_json::{Value, json};
 
-fn run(args: &[&str], format: Option<&str>) -> Output {
+fn run(args: &[&str], output_env: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_pascal"));
     command
         .args(args)
         .env_remove("PASCAL_CLI_OUTPUT")
         .env_remove("PASCAL_CLI_TIMEOUT");
-    if let Some(format) = format {
-        command.env("PASCAL_CLI_OUTPUT", format);
+    if let Some(value) = output_env {
+        command.env("PASCAL_CLI_OUTPUT", value);
     }
     command.output().expect("run pascal")
 }
 
 fn response(output: &Output) -> Value {
     assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout.last(), Some(&b'\n'));
     serde_json::from_slice(&output.stdout).expect("stdout is one JSON response")
 }
 
 #[test]
-fn version_is_local_and_defaults_to_json_when_piped() {
+fn version_is_offline_and_defaults_to_json_when_piped() {
     let output = run(&["version"], None);
-    assert_eq!(output.status.code(), Some(0));
+    assert!(output.status.success());
     assert_eq!(
         response(&output),
         json!({
-            "ok": true,
-            "data": { "version": env!("CARGO_PKG_VERSION") },
-            "meta": { "schema_version": 1 },
-        }),
+            "ok": true, "data": {"version": env!("CARGO_PKG_VERSION"), "schema_version": 2},
+            "meta": {"schema_version": 2}
+        })
     );
 }
 
 #[test]
 fn output_flags_override_the_environment() {
     let output = run(&["version"], Some("table"));
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
-    assert_eq!(
-        output.stdout,
-        format!("version  {}\n", env!("CARGO_PKG_VERSION")).as_bytes(),
-    );
-
-    let output = run(&["version", "-o", "json"], Some("table"));
-    assert!(output.status.success());
-    assert_eq!(response(&output)["ok"], true);
+    assert!(output.status.success() && output.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("Version"));
+    for flag in [&["-o", "json"][..], &["--output=json"], &["-ojson"]] {
+        let args = [vec!["version"], flag.to_vec()].concat();
+        let output = run(&args, Some("table"));
+        assert!(output.status.success());
+        assert_eq!(response(&output)["ok"], true);
+    }
 }
 
 #[test]
-fn invalid_input_returns_a_json_usage_error() {
+fn invalid_arguments_are_json_usage_errors_with_exit_2() {
     for args in [
         vec![],
-        vec!["version", "--unknown"],
+        vec!["--unknown"],
         vec!["market", "list", "--limit", "0"],
+        vec!["market", "list", "--limit", "4294967296"],
         vec!["market", "list", "--sort", "unknown"],
-        vec!["market", "list", "--limit"],
-        vec!["market", "lis"],
         vec!["market", "list", "--timeout", "0"],
-        vec!["version", "--read-url", "https://example.com"],
-        vec!["market", "list", "--fields", "unknown"],
-        vec!["market", "list", "--fields", "symbol,"],
-        vec!["market", "get", "EXAMPLE.ALICE", "--fields", "all,symbol"],
+        vec!["market", "list", "--limit"],
         vec!["market", "get"],
-        vec!["market", "get", " "],
         vec!["market", "get", "nope"],
+        vec!["market", "get", "A.B.C"],
+        vec!["market", "get", "1EVENT.MARKET"],
+        vec!["market", "get", "EVENT._MARKET"],
+        vec!["market", "get", "A.B", "--", "-otable"],
     ] {
         let output = run(&args, None);
-        assert_eq!(output.status.code(), Some(2));
-        let response = response(&output);
-        assert_eq!(response["ok"], false);
-        assert_eq!(response["error"]["code"], "USAGE");
-        assert_eq!(response["error"]["category"], "validation");
-        let message = response["error"]["message"].as_str().expect("message");
-        assert!(!message.is_empty());
-        assert!(!message.contains('\n'), "{message}");
-        assert!(!message.starts_with("error:"), "{message}");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let value = response(&output);
+        assert_eq!(value["ok"], false);
+        assert_eq!(value["error"]["code"], "USAGE");
+        assert_eq!(value["error"]["category"], "validation");
+        assert_eq!(value["error"]["retryable"], false);
         assert!(
-            !message.contains("Usage:") && !message.contains("tip:"),
-            "{message}"
+            !value["error"]["message"]
+                .as_str()
+                .expect("message")
+                .is_empty()
         );
-        if args == ["market", "get"] {
-            assert!(message.contains("<SYMBOL>"), "{message}");
+    }
+}
+
+#[test]
+fn parse_errors_respect_explicit_output_and_environment() {
+    for flag in [&["-o", "json"][..], &["--output=json"], &["-ojson"]] {
+        let args = [vec!["version", "--unknown"], flag.to_vec()].concat();
+        let output = run(&args, Some("table"));
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(response(&output)["error"]["code"], "USAGE");
+    }
+    let output = run(&["version", "--unknown"], Some("table"));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Usage:"));
+    let output = run(&["version", "-o", "invalid"], None);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(response(&output)["error"]["code"], "USAGE");
+}
+
+#[test]
+fn help_and_version_flags_remain_successful_text() {
+    for flag in ["--help", "--version"] {
+        let output = run(&[flag], Some("json"));
+        assert!(output.status.success() && output.stderr.is_empty());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("pascal"));
+        assert!(serde_json::from_slice::<Value>(&output.stdout).is_err());
+    }
+}
+
+#[test]
+fn schema_covers_every_public_command_with_valid_standalone_schemas() {
+    fn leaves(command: &clap::Command, prefix: &str, out: &mut BTreeSet<String>) {
+        for sub in command
+            .get_subcommands()
+            .filter(|sub| sub.get_name() != "help")
+        {
+            let name = format!("{prefix}{}", sub.get_name());
+            if sub.has_subcommands() {
+                leaves(sub, &format!("{name} "), out);
+            } else {
+                out.insert(name);
+            }
+        }
+    }
+    let output = run(&["schema"], None);
+    assert!(output.status.success());
+    let value = response(&output);
+    let commands = value["data"]["commands"].as_array().expect("commands");
+    let names: BTreeSet<_> = commands
+        .iter()
+        .map(|c| c["command"].as_str().expect("name").to_owned())
+        .collect();
+    assert_eq!(names.len(), commands.len(), "no duplicate registrations");
+    let mut expected = BTreeSet::new();
+    let mut root = Cli::command();
+    root.build();
+    leaves(&root, "", &mut expected);
+    assert_eq!(names, expected);
+    for command in commands {
+        for key in ["input", "output", "response"] {
+            jsonschema::validator_for(&command[key]).expect("valid standalone schema");
+        }
+        for arg in command["args"].as_array().expect("arguments") {
+            let id = arg["id"].as_str().expect("argument id");
+            assert!(
+                command["input"]["properties"].get(id).is_some(),
+                "{id} must be described by the input schema"
+            );
+        }
+        assert_eq!(command["read_only"], true);
+        assert_eq!(command["auth_required"], false);
+    }
+    let own = commands
+        .iter()
+        .find(|c| c["command"] == "schema")
+        .expect("schema command");
+    jsonschema::validator_for(&own["response"])
+        .expect("schema schema")
+        .validate(&value)
+        .expect("catalog response conforms");
+    jsonschema::validator_for(&value["data"]["global_input"]).expect("global input schema");
+    assert_eq!(
+        value["data"]["global_input"]["properties"]["timeout"]["default"],
+        15
+    );
+    let version = response(&run(&["version"], None));
+    let command = commands
+        .iter()
+        .find(|c| c["command"] == "version")
+        .expect("version command");
+    jsonschema::validator_for(&command["response"])
+        .expect("version schema")
+        .validate(&version)
+        .expect("version conforms");
+}
+
+#[test]
+fn scoped_schema_and_failures_are_offline_and_machine_readable() {
+    let output = run(&["schema", "market", "list"], None);
+    assert!(output.status.success());
+    let value = response(&output);
+    let commands = value["data"]["commands"].as_array().expect("commands");
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["command"], "market list");
+    let failure_schema = &value["data"]["failure"];
+    let validator = jsonschema::validator_for(failure_schema).expect("failure schema");
+    for (args, code) in [(&["schema", "missing"][..], 1), (&["market", "get"][..], 2)] {
+        let output = run(args, None);
+        assert_eq!(output.status.code(), Some(code));
+        let failure = response(&output);
+        validator.validate(&failure).expect("failure conforms");
+        let mut invalid = failure.clone();
+        invalid["ok"] = json!(true);
+        assert!(!validator.is_valid(&invalid));
+    }
+    let output = run(&["schema", "missing", "-o", "table"], None);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+}
+
+#[test]
+fn json_parameters_share_cli_defaults_constraints_and_symbol_validation() {
+    let catalog = schema::run(&SchemaParams { command: vec![] }).expect("catalog");
+    let list = catalog
+        .data
+        .commands
+        .iter()
+        .find(|c| c.command == "market list")
+        .expect("list");
+    assert_eq!(list.input["properties"]["limit"]["default"], 20);
+    assert_eq!(list.input["properties"]["limit"]["minimum"], 1);
+    let validator = jsonschema::validator_for(&list.input).expect("input schema");
+    for (input, valid) in [
+        (json!({}), true),
+        (json!({"limit":1,"sort":"symbol"}), true),
+        (json!({"limit":0}), false),
+        (json!({"limit":4294967296u64}), false),
+        (json!({"limit":"1"}), false),
+        (json!({"sort":"unknown"}), false),
+        (json!({"unexpected":true}), false),
+    ] {
+        assert_eq!(validator.is_valid(&input), valid, "{input}");
+        assert_eq!(
+            serde_json::from_value::<MarketListParams>(input.clone()).is_ok(),
+            valid,
+            "{input}"
+        );
+    }
+    let params: MarketListParams = serde_json::from_value(json!({})).expect("defaults");
+    assert_eq!(params.limit.get(), 20);
+    let cli = Cli::try_parse_from(["pascal", "market", "list"]).expect("CLI defaults");
+    let pascal_cli::cli::Command::Market(pascal_cli::cli::MarketCommand::List(cli_params)) =
+        cli.command
+    else {
+        panic!("list")
+    };
+    assert_eq!(params.limit, cli_params.limit);
+    assert_eq!(
+        serde_json::to_value(params.sort).expect("sort"),
+        serde_json::to_value(cli_params.sort).expect("sort")
+    );
+    let get = catalog
+        .data
+        .commands
+        .iter()
+        .find(|c| c.command == "market get")
+        .expect("get");
+    let validator = jsonschema::validator_for(&get.input).expect("symbol schema");
+    for symbol in [
+        "example.alice",
+        "A.B",
+        "A.1",
+        "nope",
+        "A.B.C",
+        "1A.B",
+        "A._B",
+        "A.B ",
+        "A.é",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BB",
+    ] {
+        let input = json!({"symbol":symbol});
+        let parsed = serde_json::from_value::<MarketGetParams>(input.clone());
+        let cli = Cli::try_parse_from(["pascal", "market", "get", symbol]);
+        assert_eq!(parsed.is_ok(), cli.is_ok(), "{symbol}");
+        assert_eq!(validator.is_valid(&input), parsed.is_ok(), "{symbol}");
+        if let Ok(params) = parsed {
+            assert_eq!(params.symbol.as_str(), symbol.to_ascii_uppercase());
         }
     }
 }
 
 #[test]
-fn usage_errors_respect_the_requested_format() {
-    let output = run(&["version", "--unknown", "-o", "json"], Some("table"));
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(response(&output)["error"]["code"], "USAGE");
-
-    let output = run(&["version", "--unknown"], Some("table"));
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.starts_with("error:") && message.contains("Usage:"));
-}
-
-#[test]
-fn help_and_version_flags_return_text_successfully() {
-    for flag in ["--help", "--version"] {
-        let output = run(&[flag], Some("json"));
-        assert!(output.status.success());
-        assert!(output.stderr.is_empty());
-        assert!(String::from_utf8_lossy(&output.stdout).contains("pascal"));
-        assert!(serde_json::from_slice::<Value>(&output.stdout).is_err());
-    }
+fn closing_stdout_early_is_a_successful_pipe_termination() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pascal"))
+        .arg("schema")
+        .env_remove("PASCAL_CLI_OUTPUT")
+        .env_remove("PASCAL_CLI_TIMEOUT")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("wait");
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
 }

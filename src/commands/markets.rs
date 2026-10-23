@@ -1,129 +1,64 @@
-//! Market reads. Search, books, trades, and candles follow the list/get pattern.
-//! Keep API decoding separate from the fields the CLI presents.
+//! Typed market operations. Rendering and process behavior belong to adapters.
 
 use std::cmp::Reverse;
 
-use serde_json::{Map, Value, json};
+use serde::Serialize;
 
-use crate::api::Client;
-use crate::cli::{MarketGetArgs, MarketListArgs, MarketSort};
+use crate::api::{Client, Raw};
 use crate::error::{Category, CliError};
-use crate::output::{Fields, Success};
+use crate::models::Market;
+use crate::params::{MarketGetParams, MarketListParams, MarketSort};
+use crate::response::Success;
 
-// Explicit selectors form the CLI contract; `all` also retains new API fields.
-const FIELDS: &[&str] = &[
-    "symbol",
-    "event_description",
-    "market_description",
-    "volume_24h",
-    "mark_price",
-    "best_bid",
-    "best_ask",
-    "taker_fee_rate",
-    "maker_rebate_share",
-    "tick_size_min",
-    "tick_sig_figs",
-    "display_attributes",
-    "listing_ts_ms",
-    "rules_url",
-    "stats",
-    "open_interest",
-    "long_interest",
-    "short_interest",
-    "resolution",
-];
+pub type ListResult = Success<Vec<Raw<Market>>>;
+pub type GetResult = Success<Raw<Market>>;
 
-fn volume_24h(market: &Map<String, Value>) -> Option<u128> {
-    let stats = market.get("stats")?.get("last_24h")?;
-    let buy = stats
-        .get("taker_buy_volume")?
-        .as_str()?
-        .parse::<u64>()
-        .ok()?;
-    let sell = stats
-        .get("taker_sell_volume")?
-        .as_str()?
-        .parse::<u64>()
-        .ok()?;
-    // Widen before adding so even two maximum u64 counts remain exact.
-    Some(u128::from(buy) + u128::from(sell))
-}
-
-fn with_summary(mut market: Map<String, Value>) -> Map<String, Value> {
-    for field in ["event_description", "market_description"] {
-        let description = market
-            .get("display_attributes")
-            .and_then(|attributes| attributes.get(field))
-            .cloned()
-            .unwrap_or(Value::Null);
-        market.insert(field.into(), description);
-    }
-    let volume = volume_24h(&market).map(|volume| volume.to_string());
-    market.insert("volume_24h".into(), json!(volume));
-    market
-}
-
-pub async fn list(client: &Client, args: &MarketListArgs) -> Result<Success, CliError> {
-    let fields = Fields::parse(&args.fields, FIELDS)?;
-    let mut fetched = client
-        .get::<Vec<Map<String, Value>>>("/api/v1/markets")
-        .await?;
-    // Rank the complete response before limiting or projecting away sort fields.
-    fetched.data.sort_by_cached_key(|market| {
-        let volume = match args.sort {
-            MarketSort::Volume => volume_24h(market),
+pub async fn list(client: &Client, params: &MarketListParams) -> Result<ListResult, CliError> {
+    let fetched = client.get::<Vec<Raw<Market>>>("/api/v1/markets").await?;
+    let mut markets = fetched.data;
+    markets.sort_by_cached_key(|Raw { typed: market, .. }| {
+        let volume = match params.sort {
+            MarketSort::Volume => market.volume_24h(),
             MarketSort::Symbol => None,
         };
-        (
-            Reverse(volume),
-            market
-                .get("symbol")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        )
+        (Reverse(volume), market.symbol.clone())
     });
-    let total = fetched.data.len();
-    fetched.data.truncate(args.limit as usize);
-    let truncated = fetched.data.len() < total;
-    let data = fetched
-        .data
-        .into_iter()
-        .map(|market| Value::Object(fields.project(with_summary(market))))
-        .collect();
-    let mut success = Success::new(data);
-    success.meta.freshness = fetched.freshness;
-    success.meta.total = Some(total);
-    success.meta.truncated = Some(truncated);
-    Ok(success)
+    let total = markets.len();
+    markets.truncate(params.limit.get() as usize);
+    let truncated = markets.len() < total;
+    let mut result = Success::new(markets);
+    result.meta.freshness = fetched.freshness;
+    result.meta.total = Some(total);
+    result.meta.truncated = Some(truncated);
+    Ok(result)
 }
 
-pub async fn get(client: &Client, args: &MarketGetArgs) -> Result<Success, CliError> {
-    let fields = Fields::parse(&args.fields, FIELDS)?;
-    let symbol = args.symbol.trim().to_ascii_uppercase();
-    if !symbol.split_once('.').is_some_and(|(event, market)| {
-        !event.is_empty() && !market.is_empty() && !market.contains('.')
-    }) {
-        return Err(CliError::usage(
-            "Market symbol must be EVENT.MARKET with exactly one dot and nonempty parts.",
-        ));
+pub async fn get(client: &Client, params: &MarketGetParams) -> Result<GetResult, CliError> {
+    #[derive(Serialize)]
+    struct Search<'a> {
+        symbols: [&'a str; 1],
     }
-    // Exact-symbol search includes resolved markets, unlike the unresolved list.
+    // Exact-symbol search includes resolved markets, unlike the list endpoint.
     let fetched = client
-        .post::<Vec<Map<String, Value>>>("/api/v1/markets/search", &json!({ "symbols": [&symbol] }))
+        .post::<Vec<Raw<Market>>>(
+            "/api/v1/markets/search",
+            &Search {
+                symbols: [params.symbol.as_str()],
+            },
+        )
         .await?;
     let market = fetched
         .data
         .into_iter()
-        .find(|market| market.get("symbol").and_then(Value::as_str) == Some(symbol.as_str()))
+        .find(|market| market.typed.symbol == params.symbol.as_str())
         .ok_or_else(|| {
             CliError::new(
                 Category::NotFound,
                 "SYMBOL_NOT_FOUND",
-                format!("Market not found: {symbol}"),
+                format!("Market not found: {}", params.symbol),
             )
         })?;
-    let mut success = Success::new(fields.project(with_summary(market)).into());
-    success.meta.freshness = fetched.freshness;
-    Ok(success)
+    let mut result = Success::new(market);
+    result.meta.freshness = fetched.freshness;
+    Ok(result)
 }

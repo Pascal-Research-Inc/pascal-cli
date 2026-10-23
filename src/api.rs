@@ -1,13 +1,12 @@
 //! Public read API transport: bounded requests, envelope decoding, and errors.
-//!
-//! Read commands reuse `get` and `post`. Signed writes will use a separate write URL
-//! and credentials module; signing and order reconciliation belong above transport.
 
 use std::time::Duration;
 
 use reqwest::{RequestBuilder, StatusCode};
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use schemars::JsonSchema;
+use serde::de::{self, DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 
 use crate::error::{Category, CliError};
 
@@ -18,13 +17,16 @@ pub struct Client {
     read_url: String,
 }
 
-/// Preserve the API's exact sequence numbers and timestamps as strings.
-#[derive(Debug, Default, Deserialize, Serialize)]
+/// Freshness of the data, copied from the API response as exact strings.
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Freshness {
+    /// Global exchange sequence number of the data; higher is newer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seq: Option<String>,
+    /// Matching engine time of the data, in Unix milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_time_ms: Option<String>,
+    /// API server time of the response, in Unix milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_time_ms: Option<String>,
 }
@@ -32,6 +34,30 @@ pub struct Freshness {
 pub struct Fetched<T> {
     pub data: T,
     pub freshness: Freshness,
+}
+
+/// An API object as returned, plus a typed view of it. The typed view checks the
+/// response and drives rendering; output serializes the JSON unchanged, so fields
+/// the CLI does not model pass through.
+#[derive(JsonSchema)]
+#[schemars(with = "T")]
+pub struct Raw<T> {
+    pub json: Value,
+    pub typed: T,
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Raw<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let json = Value::deserialize(deserializer)?;
+        let typed = T::deserialize(&json).map_err(de::Error::custom)?;
+        Ok(Self { json, typed })
+    }
+}
+
+impl<T> Serialize for Raw<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.json.serialize(serializer)
+    }
 }
 
 #[derive(Deserialize)]

@@ -1,44 +1,62 @@
-//! Command errors and process exit status.
+//! Command errors.
 
 use std::io;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
-/// Stable failure groups for agents; categories do not guarantee a safe retry.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+/// Failure group. Categories do not guarantee that repeating an operation is safe.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
+    /// The request was invalid; correct it before trying again.
     Validation,
+    /// The requested symbol or command does not exist.
     NotFound,
+    /// Too many requests; slow down before retrying.
     RateLimit,
+    /// The request did not complete, such as a timeout or connection failure.
     Network,
+    /// The API is temporarily unavailable; retry after a delay.
     Unavailable,
+    /// Any other API error, including unexpected responses.
     Api,
+    /// Writing output failed.
     Io,
+    /// The CLI failed locally.
     Internal,
 }
 
-#[derive(Debug, Serialize)]
+/// A failed command.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CliError {
     pub category: Category,
+    /// Stable code: Pascal's API error code, such as `SYMBOL_NOT_FOUND`, or a CLI code,
+    /// such as `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`.
     pub code: String,
+    /// Human-readable detail; may change between versions.
     pub message: String,
+    /// Whether repeating the same read later may succeed.
+    pub retryable: bool,
     #[serde(skip)]
     pub exit_code: u8,
 }
 
 impl CliError {
-    /// Preserve a machine-readable code and message from the API or runtime.
     pub fn new(category: Category, code: impl Into<String>, message: impl Into<String>) -> Self {
+        let retryable = matches!(
+            category,
+            Category::RateLimit | Category::Network | Category::Unavailable
+        );
         Self {
             category,
             code: code.into(),
             message: message.into(),
+            retryable,
             exit_code: 1,
         }
     }
 
-    /// Report invalid command-line input with a stable usage code and exit status.
     pub fn usage(message: impl Into<String>) -> Self {
         Self {
             exit_code: 2,

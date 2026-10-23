@@ -1,12 +1,36 @@
-//! Command definitions and argument parsing.
+//! Command syntax and recovery of output preferences for parse failures.
 
 use std::ffi::OsString;
+use std::num::NonZeroU64;
+
+use schemars::JsonSchema;
+use serde::Deserialize;
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::error::CliError;
-use crate::output::{OUTPUT_ENV, OutputFormat};
+use crate::output::OutputFormat;
+use crate::params::{MarketGetParams, MarketListParams, SchemaParams};
+
+#[derive(Debug, clap::Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GlobalArgs {
+    /// Output format (default: table on a terminal, JSON otherwise).
+    #[arg(short, long, global = true, value_enum, env = "PASCAL_CLI_OUTPUT")]
+    #[serde(default)]
+    pub output: Option<OutputFormat>,
+
+    /// Request timeout in seconds.
+    #[arg(long, global = true, default_value_t = default_timeout(), env = "PASCAL_CLI_TIMEOUT")]
+    #[serde(default = "default_timeout")]
+    #[schemars(range(max = u64::MAX))]
+    pub timeout: NonZeroU64,
+}
+
+fn default_timeout() -> NonZeroU64 {
+    NonZeroU64::new(15).expect("positive timeout")
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -16,15 +40,8 @@ use crate::output::{OUTPUT_ENV, OutputFormat};
     arg_required_else_help = true
 )]
 pub struct Cli {
-    /// Output format (default: table on a terminal, JSON otherwise)
-    #[arg(short, long, global = true, value_enum, env = OUTPUT_ENV)]
-    pub output: Option<OutputFormat>,
-
-    /// Request timeout in seconds
-    #[arg(long, global = true, default_value_t = 15, env = "PASCAL_CLI_TIMEOUT",
-        value_parser = clap::value_parser!(u64).range(1..))]
-    pub timeout: u64,
-
+    #[command(flatten)]
+    pub global: GlobalArgs,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -34,9 +51,13 @@ pub enum Command {
     /// Browse Pascal markets
     #[command(subcommand)]
     Market(MarketCommand),
-
-    /// Show the CLI version; supports JSON output
+    /// Show the installed CLI and JSON contract versions
     Version,
+    /// Describe commands, validated inputs, and JSON output schemas offline
+    #[command(after_help = "Examples:
+  pascal schema
+  pascal schema market list")]
+    Schema(SchemaParams),
 }
 
 #[derive(Debug, Subcommand)]
@@ -45,56 +66,15 @@ pub enum MarketCommand {
     #[command(after_help = "Examples:
   pascal market list --limit 5
   pascal market list --sort symbol
-  pascal market list --fields symbol,mark_price,taker_fee_rate -o json
-  pascal market list --limit 1 --fields all -o json
-
-Planned: search, book, trades, candles, and filtering.")]
-    List(MarketListArgs),
-
+  pascal market list -o json | jq '.data[] | {symbol, mark_price}'")]
+    List(MarketListParams),
     /// Get one market by symbol, including resolved markets
     #[command(after_help = "Examples:
   pascal market get EXAMPLE.ALICE
-  pascal market get EXAMPLE.ALICE --fields symbol,rules_url,resolution -o json")]
-    Get(MarketGetArgs),
+  pascal market get EXAMPLE.ALICE -o json | jq '.data.resolution'")]
+    Get(MarketGetParams),
 }
 
-#[derive(Debug, clap::Args)]
-pub struct MarketListArgs {
-    /// Maximum number of markets to display (applied after fetching)
-    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
-    pub limit: u32,
-
-    /// Market ordering; volume ranks by rolling 24-hour contracts traded
-    #[arg(long, value_enum, default_value = "volume")]
-    pub sort: MarketSort,
-
-    /// Comma-separated top-level fields, or 'all' for full details
-    #[arg(
-        long,
-        default_value = "symbol,event_description,market_description,mark_price,best_bid,best_ask,volume_24h"
-    )]
-    pub fields: String,
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum MarketSort {
-    /// Highest 24-hour contract volume first, then symbol ascending
-    Volume,
-    /// Symbol ascending
-    Symbol,
-}
-
-#[derive(Debug, clap::Args)]
-pub struct MarketGetArgs {
-    /// Market symbol in EVENT.MARKET format, normalized to uppercase
-    pub symbol: String,
-
-    /// Comma-separated top-level fields, or 'all' for full details
-    #[arg(long, default_value = "all")]
-    pub fields: String,
-}
-
-/// Keep the primary diagnostic, including required arguments on continuation lines.
 pub fn usage_error(error: &clap::Error) -> CliError {
     let message = if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
         "A command is required.".into()
@@ -112,9 +92,7 @@ pub fn usage_error(error: &clap::Error) -> CliError {
     CliError::usage(message)
 }
 
-/// Recover the output preference when clap cannot parse the invocation.
-/// This keeps errors machine-readable for agents and scripts that explicitly request JSON.
-/// Respect `--` and the same flag spellings and environment variable as clap.
+/// Recover the same flag spellings and environment preference when parsing fails.
 pub fn error_output(args: &[OsString]) -> OutputFormat {
     let mut args = args.iter().map(|arg| arg.to_string_lossy());
     let mut requested = None;
@@ -129,6 +107,6 @@ pub fn error_output(args: &[OsString]) -> OutputFormat {
         };
         requested = value.or(requested);
     }
-    let requested = requested.or_else(|| std::env::var(OUTPUT_ENV).ok());
+    let requested = requested.or_else(|| std::env::var("PASCAL_CLI_OUTPUT").ok());
     OutputFormat::resolve(requested.and_then(|value| OutputFormat::from_str(&value, false).ok()))
 }

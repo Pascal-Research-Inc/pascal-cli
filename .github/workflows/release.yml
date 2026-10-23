@@ -57,6 +57,7 @@ jobs:
           cargo test --locked --target "$TARGET"
           cargo build --release --locked --target "$TARGET"
           "target/$TARGET/release/pascal" version -o json
+          "target/$TARGET/release/pascal" schema > /dev/null
           mkdir dist
           tar -czf "dist/pascal-$TARGET.tar.gz" -C "target/$TARGET/release" pascal
       - name: Upload archive

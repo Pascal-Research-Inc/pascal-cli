@@ -1,12 +1,4 @@
-//! Command line tool for Pascal.
-
-mod api;
-mod cli;
-mod commands;
-mod credentials;
-mod error;
-mod mcp;
-mod output;
+//! Command line adapter: parsing, output selection, and process exit status.
 
 use std::io;
 use std::process::ExitCode;
@@ -14,9 +6,10 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-use crate::cli::Cli;
-use crate::error::CliError;
-use crate::output::OutputFormat;
+use pascal_cli::cli::{self, Cli};
+use pascal_cli::commands;
+use pascal_cli::error::CliError;
+use pascal_cli::output::{self, OutputFormat};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -35,31 +28,29 @@ async fn main() -> ExitCode {
                 let _ = error.print();
                 return ExitCode::from(2);
             }
-            return report(cli::usage_error(&error), format);
+            return report(&cli::usage_error(&error), format);
         }
     };
-    let format = OutputFormat::resolve(cli.output);
-    match commands::run(cli).await {
-        Ok(success) => finish(output::print_success(&success, format), format),
-        Err(error) => report(error, format),
+    let format = OutputFormat::resolve(cli.global.output);
+    match commands::run(&cli).await {
+        Ok(result) => finish(output::print_success(&result, format), format),
+        Err(error) => report(&error, format),
     }
 }
 
 fn finish(result: io::Result<()>, format: OutputFormat) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        // A consumer such as `head` can close the pipe before we finish writing.
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
-        Err(error) => report(CliError::output(error), format),
+        Err(error) => report(&CliError::output(error), format),
     }
 }
 
-fn report(error: CliError, format: OutputFormat) -> ExitCode {
-    if let Err(write_error) = output::print_error(&error, format)
+fn report(error: &CliError, format: OutputFormat) -> ExitCode {
+    if let Err(write_error) = output::print_error(error, format)
         && write_error.kind() != io::ErrorKind::BrokenPipe
     {
-        // stdout may be the reason the command failed.
-        let _ = output::print_error(&error, OutputFormat::Table);
+        let _ = output::print_error(error, OutputFormat::Table);
     }
     ExitCode::from(error.exit_code)
 }

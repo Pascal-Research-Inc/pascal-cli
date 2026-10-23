@@ -1,46 +1,60 @@
-//! Shared command dispatch for the CLI and planned MCP adapter.
-//! Return data and errors; the caller owns rendering and exit status.
-//!
-//! `markets` demonstrates a public read: fetch, map API data, and return a result.
-//! Empty modules mark planned command groups.
+//! Shared command dispatch returning typed results without presentation.
 
-pub mod account;
-pub mod credentials;
 pub mod markets;
-pub mod orders;
 pub mod schema;
-pub mod watch;
 
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
-use serde_json::json;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
 use crate::cli::{Cli, Command, MarketCommand};
 use crate::error::CliError;
-use crate::output::Success;
+use crate::response::{SCHEMA_VERSION, Success};
 
-/// Execute a parsed command and return its data or error to the caller.
-pub async fn run(cli: Cli) -> Result<Success, CliError> {
+#[derive(Serialize, JsonSchema)]
+pub struct Version {
+    pub version: String,
+    #[schemars(extend("const" = SCHEMA_VERSION))]
+    pub schema_version: u8,
+}
+
+pub type VersionResult = Success<Version>;
+
+/// Results stay typed until a transport adapter serializes them.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum CommandResult {
+    MarketList(markets::ListResult),
+    MarketGet(Box<markets::GetResult>),
+    Version(VersionResult),
+    Schema(Box<Success<schema::Catalog>>),
+}
+
+pub async fn run(cli: &Cli) -> Result<CommandResult, CliError> {
     run_at(cli, READ_URL).await
 }
 
-// Tests supply a local mock endpoint; the public entry point always uses production.
-async fn run_at(cli: Cli, read_url: &str) -> Result<Success, CliError> {
-    match cli.command {
-        Command::Version => Ok(Success::new(
-            json!({ "version": env!("CARGO_PKG_VERSION") }),
-        )),
-        Command::Market(command) => {
-            // Local commands, including the planned schema command, need no client.
-            let client = Client::new(read_url, Duration::from_secs(cli.timeout))?;
-            match command {
-                MarketCommand::List(args) => markets::list(&client, &args).await,
-                MarketCommand::Get(args) => markets::get(&client, &args).await,
-            }
+// Test endpoints are injected here; the public CLI always uses production.
+async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
+    let client = || Client::new(read_url, Duration::from_secs(cli.global.timeout.get()));
+    match &cli.command {
+        Command::Schema(params) => {
+            schema::run(params).map(|result| CommandResult::Schema(Box::new(result)))
         }
+        Command::Version => Ok(CommandResult::Version(Success::new(Version {
+            version: env!("CARGO_PKG_VERSION").into(),
+            schema_version: SCHEMA_VERSION,
+        }))),
+        Command::Market(MarketCommand::List(params)) => markets::list(&client()?, params)
+            .await
+            .map(CommandResult::MarketList),
+        Command::Market(MarketCommand::Get(params)) => markets::get(&client()?, params)
+            .await
+            .map(|result| CommandResult::MarketGet(Box::new(result))),
     }
 }
