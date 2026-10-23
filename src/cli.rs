@@ -95,7 +95,7 @@ pub enum Command {
 #[derive(Debug, Subcommand, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthCommand {
-    /// Store an owner and key-file reference; does not register the key on the exchange
+    /// Store the owner and a trading key read from a hidden prompt or stdin; does not register it
     Configure(ConfigureParams),
     /// Show the configured owner and derived signer without exposing secrets
     Status,

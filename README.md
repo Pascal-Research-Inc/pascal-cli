@@ -110,29 +110,33 @@ The CLI does not fetch subsequent pages or retry automatically.
 
 ## Trading
 
-Use an existing trading key authorized for your account. The
-[public onboarding instructions](https://docs.pascal.trade/llms/api.txt#generate-a-trading-key-in-the-browser)
-explain how to create one in the Pascal web app. Keep the owner's wallet private
-key separate; the CLI accepts a trading key for order placement and cancellation.
-
-Configure its existing file:
+Create a trading key in the Pascal web app (**Trading Keys > Create Key**; see the
+[public onboarding instructions](https://docs.pascal.trade/llms/api.txt#generate-a-trading-key-in-the-browser)).
+The app shows your account public key and the new key's private key. Give both to
+the CLI:
 
 ```sh
-chmod 600 /path/to/trading-key
-pascal auth configure OWNER --key-file /path/to/trading-key
+pascal auth configure OWNER   # paste the trading key's private key at the hidden prompt
 pascal auth status
 pascal auth check
 ```
 
-Key files contain either base58 text or a Solana JSON byte array: a 32-byte seed
-or 64-byte seed/public-key pair. On macOS and Linux, group and other permissions
-must be disabled. The CLI checks that a keypair's public half matches its seed.
+The private key is never accepted as an argument, so it stays out of shell history
+and process listings. Scripts can pipe it on stdin instead, for example
+`pascal auth configure OWNER < trading-key.txt`. It may be base58, 64-character
+hex, or a Solana JSON byte array, holding a 32-byte seed or a 64-byte keypair. The
+CLI checks that a keypair's public half matches its seed and rejects the owner's
+wallet key.
 
-The configuration stores only the owner and absolute key-file path. Its default
-location is `$XDG_CONFIG_HOME/pascal/config.json`, or
-`~/.config/pascal/config.json` when that variable is unset. Override it with
-`--config PATH` or `PASCAL_CLI_CONFIG`. `auth status` shows the locally derived
-public identity; it does not contact the exchange or verify key registration.
+A trading key can place and cancel orders only. Deposits, withdrawals, and
+creating or revoking trading keys need the owner's wallet and stay in the web app.
+
+`auth configure` writes two private files (mode 600): the configuration, holding
+the owner and the key file's path, and `trading-key` beside it. The default
+location is `$XDG_CONFIG_HOME/pascal/`, or `~/.config/pascal/` when that variable is
+unset. Override the configuration path with `--config PATH` or `PASCAL_CLI_CONFIG`.
+The CLI refuses to load a key file readable by group or other users. `auth status`
+shows the locally derived public identity without contacting the exchange.
 `auth configure` does not register a key on the exchange.
 
 `auth check` reads the owner's active trading keys through the public API, matches
@@ -152,7 +156,9 @@ pascal order cancel --owner OWNER --order-id 987654321
 pascal order cancel-all EXAMPLE.ALICE --owner OWNER
 ```
 
-An interactive terminal shows the operation and asks for confirmation. Scripts
+Order inputs, local credentials, and the owner match are checked before
+confirmation. An interactive terminal shows the owner, signer, and operation,
+then asks for confirmation. The same loaded key is used for submission. Scripts
 must pass `--yes` to authorize submission; `--yes` also skips the terminal prompt.
 Choose an explicit client order ID below `18446744073709551615`, unique across
 the owner's open orders. Prices use exact decimal strings, never floating point.

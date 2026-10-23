@@ -454,7 +454,7 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         "/nonexistent/preview.json",
     ])
     .expect("order");
-    let preview = commands::run(&cli).await.expect("offline preview");
+    let preview = commands::run(&cli, None).await.expect("offline preview");
     assert_eq!(
         serde_json::to_value(preview).expect("JSON")["data"]["dry_run"],
         true

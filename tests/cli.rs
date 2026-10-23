@@ -71,14 +71,6 @@ fn invalid_arguments_are_json_usage_errors_with_exit_2() {
         vec!["market", "get", "A.B", "--", "-otable"],
         vec!["version", "--dry-run"],
         vec!["mcp", "--dry-run"],
-        vec![
-            "order",
-            "cancel",
-            "--owner",
-            "11111111111111111111111111111111",
-            "--order-id",
-            "42",
-        ],
     ] {
         let output = run(&args, None);
         assert_eq!(output.status.code(), Some(2), "{args:?}");

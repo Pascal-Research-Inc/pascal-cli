@@ -18,7 +18,7 @@ const MARKETS: &str = include_str!("../../tests/fixtures/markets.json");
 async fn run(server: &MockServer, args: &[&str]) -> Result<Value, CliError> {
     let cli = Cli::try_parse_from(["pascal", "market"].into_iter().chain(args.iter().copied()))
         .expect("parse command");
-    let success = super::run_at(&cli, &server.uri()).await?;
+    let success = super::run_at(&cli, &server.uri(), None).await?;
     Ok(serde_json::to_value(success).expect("serialize response"))
 }
 
@@ -279,7 +279,9 @@ async fn rendering_preserves_json_and_sanitizes_only_the_human_view() {
     payload["data"][1]["best_ask"] = Value::Null;
     let server = serve("GET", "/api/v1/markets", 200, &payload.to_string()).await;
     let cli = Cli::try_parse_from(["pascal", "market", "list", "--limit", "1"]).expect("parse");
-    let result = super::run_at(&cli, &server.uri()).await.expect("result");
+    let result = super::run_at(&cli, &server.uri(), None)
+        .await
+        .expect("result");
     let mut json_bytes = Vec::new();
     output::write_success(&mut json_bytes, &result, OutputFormat::Json).expect("JSON");
     let value: Value = serde_json::from_slice(&json_bytes).expect("JSON response");
@@ -309,7 +311,7 @@ async fn empty_market_list_is_a_success_in_both_formats() {
     )
     .await;
     let cli = Cli::try_parse_from(["pascal", "market", "list"]).expect("parse");
-    let result = super::run_at(&cli, &server.uri())
+    let result = super::run_at(&cli, &server.uri(), None)
         .await
         .expect("empty result");
     let value = serde_json::to_value(&result).expect("serialize");

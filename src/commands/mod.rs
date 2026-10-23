@@ -52,12 +52,16 @@ pub enum CommandResult {
     OrderPreview(Success<orders::Preview>),
 }
 
-pub async fn run(cli: &Cli) -> Result<CommandResult, CliError> {
-    run_at(cli, READ_URL).await
+pub async fn run(cli: &Cli, credentials: Option<&Credentials>) -> Result<CommandResult, CliError> {
+    run_at(cli, READ_URL, credentials).await
 }
 
 // Test endpoints are injected here; the public CLI always uses production.
-async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
+async fn run_at(
+    cli: &Cli,
+    read_url: &str,
+    credentials: Option<&Credentials>,
+) -> Result<CommandResult, CliError> {
     if cli.global.dry_run {
         let Command::Order(command) = &cli.command else {
             return Err(CliError::usage(
@@ -87,11 +91,7 @@ async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
             };
             Ok(CommandResult::Identity(Success::new(identity)))
         }
-        Command::Order(_) => {
-            let credentials =
-                Credentials::load(&credentials::config_path(cli.global.config.as_deref())?)?;
-            execute(&client()?, &cli.command, Some(&credentials)).await
-        }
+        Command::Order(_) => execute(&client()?, &cli.command, credentials).await,
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
         Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command, None).await,
     }

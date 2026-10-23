@@ -8,6 +8,7 @@ use clap::error::ErrorKind;
 
 use pascal_cli::cli::{self, Cli};
 use pascal_cli::commands;
+use pascal_cli::credentials::{self, Credentials, Identity};
 use pascal_cli::error::CliError;
 use pascal_cli::output::{self, OutputFormat};
 
@@ -50,20 +51,35 @@ async fn main() -> ExitCode {
             Err(error) => report(&error, OutputFormat::Table),
         };
     }
-    if let cli::Command::Order(command) = &cli.command
-        && !cli.global.dry_run
-        && let Err(error) = authorize(command, cli.global.yes)
-    {
-        return report(&error, format);
-    }
-    match commands::run(&cli).await {
+    let credentials = match prepare_order(&cli) {
+        Ok(credentials) => credentials,
+        Err(error) => return report(&error, format),
+    };
+    match commands::run(&cli, credentials.as_ref()).await {
         Ok(result) => finish(output::print_success(&result, format), format),
         Err(error) => report(&error, format),
     }
 }
 
-fn authorize(command: &cli::OrderCommand, yes: bool) -> Result<(), CliError> {
+fn prepare_order(cli: &Cli) -> Result<Option<Credentials>, CliError> {
+    let cli::Command::Order(command) = &cli.command else {
+        return Ok(None);
+    };
+    if cli.global.dry_run {
+        return Ok(None);
+    }
     command.validate()?;
+    let credentials = Credentials::load(&credentials::config_path(cli.global.config.as_deref())?)?;
+    if command.owner().as_str() != credentials.owner.as_str() {
+        return Err(CliError::usage(
+            "requested owner does not match the configured owner",
+        ));
+    }
+    authorize(command, &credentials.identity(), cli.global.yes)?;
+    Ok(Some(credentials))
+}
+
+fn authorize(command: &cli::OrderCommand, identity: &Identity, yes: bool) -> Result<(), CliError> {
     if yes {
         return Ok(());
     }
@@ -76,7 +92,8 @@ fn authorize(command: &cli::OrderCommand, yes: bool) -> Result<(), CliError> {
     let mut stderr = io::stderr().lock();
     writeln!(
         stderr,
-        "Submit this order operation to production?\n{summary}\nConfirm [y/N]:"
+        "Submit this order operation to production?\nOwner: {}\nSigner: {}\n{summary}\nConfirm [y/N]:",
+        identity.owner, identity.signer,
     )
     .map_err(CliError::output)?;
     stderr.flush().map_err(CliError::output)?;
