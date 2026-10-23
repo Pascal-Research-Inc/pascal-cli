@@ -40,11 +40,15 @@ impl Server {
             .data
             .commands
             .into_iter()
-            .filter(|c| c.network_required && (c.read_only || credentials.is_some()))
+            .filter(|c| {
+                c.network_required
+                    && (c.read_only && !c.auth_required
+                        || credentials.is_some() && is_order_write(&c.command))
+            })
             .map(|c| {
                 let name = format!("pascal_{}", c.command.replace([' ', '-'], "_"));
                 let mut input = c.input;
-                if c.command.starts_with("order ") {
+                if is_order_write(&c.command) {
                     input["properties"]["acknowledged"] = json!({"type":"boolean", "const":true,
                         "description":"Set true to acknowledge submitting this order operation."});
                     input["required"]
@@ -83,7 +87,7 @@ impl Server {
             .iter()
             .find(|(t, _)| t.name == name)
             .ok_or_else(|| ErrorData::invalid_params(format!("Unknown tool: {name}"), None))?;
-        let result = if command.starts_with("order ")
+        let result = if is_order_write(command)
             && arguments.remove("acknowledged") != Some(Value::Bool(true))
         {
             Err(CliError::usage("Order tools require acknowledged: true"))
@@ -107,6 +111,10 @@ impl Server {
         }
         .map_err(|e| ErrorData::internal_error(e.to_string(), None))
     }
+}
+
+fn is_order_write(command: &str) -> bool {
+    matches!(command, "order place" | "order cancel" | "order cancel-all")
 }
 
 impl ServerHandler for Server {

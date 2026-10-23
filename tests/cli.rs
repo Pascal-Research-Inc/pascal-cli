@@ -69,6 +69,8 @@ fn invalid_arguments_are_json_usage_errors_with_exit_2() {
         vec!["market", "get", "1EVENT.MARKET"],
         vec!["market", "get", "EVENT._MARKET"],
         vec!["market", "get", "A.B", "--", "-otable"],
+        vec!["version", "--dry-run"],
+        vec!["mcp", "--dry-run"],
         vec![
             "order",
             "cancel",
@@ -165,7 +167,10 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
         let name = command["command"].as_str().expect("command name");
         let trading = name.starts_with("order ");
         assert_eq!(command["read_only"], !trading && name != "auth configure");
-        assert_eq!(command["auth_required"], trading || name == "auth status");
+        assert_eq!(
+            command["auth_required"],
+            trading || matches!(name, "auth status" | "auth check")
+        );
     }
     let own = commands
         .iter()
@@ -303,4 +308,89 @@ fn closing_stdout_early_is_a_successful_pipe_termination() {
     let output = child.wait_with_output().expect("wait");
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn order_dry_runs_are_unsigned_offline_and_use_the_preview_schema() {
+    let catalog = response(&run(&["schema"], None));
+    let preview = jsonschema::validator_for(&catalog["data"]["preview"]).expect("preview schema");
+    let success = jsonschema::validator_for(&catalog["data"]["success"]).expect("success schema");
+    let owner = "11111111111111111111111111111111";
+    for (name, args) in [
+        (
+            "place",
+            vec![
+                "place",
+                "EXAMPLE.ALICE",
+                "--owner",
+                owner,
+                "--side",
+                "bid",
+                "--price",
+                "0.55",
+                "--size",
+                "01",
+                "--client-order-id",
+                "0042",
+            ],
+        ),
+        (
+            "cancel",
+            vec!["cancel", "--owner", owner, "--client-order-id", "0042"],
+        ),
+        (
+            "cancel-all",
+            vec!["cancel-all", "EXAMPLE.ALICE", "--owner", owner],
+        ),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_pascal"))
+            .arg("order")
+            .args(args)
+            .args([
+                "--dry-run",
+                "--config",
+                "/nonexistent/pascal-preview-config.json",
+                "-o",
+                "json",
+            ])
+            .output()
+            .expect("preview without credentials");
+        assert!(result.status.success());
+        let value = response(&result);
+        success.validate(&value).expect("success envelope");
+        preview.validate(&value["data"]).expect("preview data");
+        assert_eq!(value["data"]["dry_run"], true);
+        assert_eq!(value["data"]["operation"][name]["owner"], owner);
+        assert_eq!(value["meta"], json!({"schema_version":2}));
+        let text = value.to_string();
+        assert!(!text.contains("signature") && !text.contains("client_ts_ms"));
+        if name == "place" {
+            assert_eq!(value["data"]["operation"][name]["price"], "0.550000");
+            assert_eq!(value["data"]["operation"][name]["size"], "1");
+            assert_eq!(value["data"]["operation"][name]["client_order_id"], "42");
+        }
+    }
+    let invalid = run(
+        &[
+            "order",
+            "place",
+            "EXAMPLE.ALICE",
+            "--owner",
+            owner,
+            "--side",
+            "bid",
+            "--price",
+            "0.5",
+            "--size",
+            "1",
+            "--client-order-id",
+            "42",
+            "--tif",
+            "gtt",
+            "--dry-run",
+        ],
+        None,
+    );
+    assert_eq!(invalid.status.code(), Some(2));
+    assert_eq!(response(&invalid)["error"]["code"], "USAGE");
 }

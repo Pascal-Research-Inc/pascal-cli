@@ -1,6 +1,7 @@
 //! Shared command dispatch returning typed results without presentation.
 
 pub mod accounts;
+pub mod auth;
 pub mod markets;
 pub mod orders;
 pub mod schema;
@@ -47,6 +48,8 @@ pub enum CommandResult {
     OrderPlace(Box<orders::PlaceResult>),
     OrderCancel(Box<orders::CancelResult>),
     OrderCancelAll(Box<orders::CancelAllResult>),
+    AuthCheck(Box<auth::CheckResult>),
+    OrderPreview(Success<orders::Preview>),
 }
 
 pub async fn run(cli: &Cli) -> Result<CommandResult, CliError> {
@@ -55,6 +58,14 @@ pub async fn run(cli: &Cli) -> Result<CommandResult, CliError> {
 
 // Test endpoints are injected here; the public CLI always uses production.
 async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
+    if cli.global.dry_run {
+        let Command::Order(command) = &cli.command else {
+            return Err(CliError::usage(
+                "--dry-run is only available for order commands",
+            ));
+        };
+        return orders::preview(command).map(CommandResult::OrderPreview);
+    }
     let client = || Client::new(read_url, Duration::from_secs(cli.global.timeout.get()));
     match &cli.command {
         Command::Schema(params) => {
@@ -69,6 +80,10 @@ async fn run_at(cli: &Cli, read_url: &str) -> Result<CommandResult, CliError> {
             let identity = match command {
                 AuthCommand::Configure(params) => credentials::configure(params, &path)?,
                 AuthCommand::Status => Credentials::load(&path)?.identity(),
+                AuthCommand::Check => {
+                    return execute(&client()?, &cli.command, Some(&Credentials::load(&path)?))
+                        .await;
+                }
             };
             Ok(CommandResult::Identity(Success::new(identity)))
         }
@@ -124,6 +139,13 @@ pub async fn execute(
             let credentials =
                 credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;
             orders::execute(client, credentials, command).await
+        }
+        Command::Auth(AuthCommand::Check) => {
+            let credentials = credentials
+                .ok_or_else(|| CliError::usage("auth check requires configured credentials"))?;
+            auth::check(client, credentials)
+                .await
+                .map(|result| CommandResult::AuthCheck(Box::new(result)))
         }
         Command::Schema(_) | Command::Version | Command::Mcp(_) | Command::Auth(_) => {
             Err(CliError::usage("expected an API operation"))

@@ -31,6 +31,13 @@ async fn main() -> ExitCode {
             return report(&cli::usage_error(&error), format);
         }
     };
+    let format = OutputFormat::resolve(cli.global.output);
+    if cli.global.dry_run && !matches!(cli.command, cli::Command::Order(_)) {
+        return report(
+            &CliError::usage("--dry-run is only available for order commands"),
+            format,
+        );
+    }
     if let cli::Command::Mcp(params) = &cli.command {
         return match pascal_cli::mcp::run(
             std::time::Duration::from_secs(cli.global.timeout.get()),
@@ -43,8 +50,8 @@ async fn main() -> ExitCode {
             Err(error) => report(&error, OutputFormat::Table),
         };
     }
-    let format = OutputFormat::resolve(cli.global.output);
     if let cli::Command::Order(command) = &cli.command
+        && !cli.global.dry_run
         && let Err(error) = authorize(command, cli.global.yes)
     {
         return report(&error, format);

@@ -13,6 +13,7 @@
 | `account` | [Account State Snapshot](https://docs.pascal.trade/llms/api.txt#account-state-snapshot) |
 | `fills` | [Fill History](https://docs.pascal.trade/llms/api.txt#fill-history) |
 | `transfers` | [Transfer History](https://docs.pascal.trade/llms/api.txt#transfer-history) |
+| `trading_keys` | [Trading Keys](https://docs.pascal.trade/llms/api.txt#trading-keys) |
 
 `markets.json` adapts the market example into two differently ranked markets. Its
 symbols, descriptions, prices, volumes, and timestamps are test values. Optional

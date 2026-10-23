@@ -368,3 +368,134 @@ async fn disabled_tools_invalid_parameters_and_wrong_owners_never_send_requests(
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
+    let server = MockServer::start().await;
+    let reads: Value = serde_json::from_str(include_str!("fixtures/reads.json")).expect("reads");
+    let writes: Value = serde_json::from_str(include_str!("fixtures/writes.json")).expect("writes");
+    let mut keys = reads["trading_keys"].clone();
+    keys["data"][0]["expiration_ts_ms"] = json!("4102444800000");
+    let mut placed = writes["place"].clone();
+    placed[0]["data"]["order"]["size_original"] = json!("1");
+    placed[0]["data"]["order"]["size_remaining"] = json!("1");
+    placed[0]["data"]["order"]["size_filled"] = json!("0");
+    placed[0]["data"]["order"]["notional_filled"] = json!("0.000000");
+    placed[0]["data"]["order"]["post_only"] = json!(true);
+    placed[0]["data"]["fills"] = json!([]);
+    let mut open = reads["account"].clone();
+    open["data"]["orders"] = json!([placed[0]["data"]["order"]]);
+    let mut cancelled = writes["cancel"].clone();
+    cancelled[0]["data"] = placed[0]["data"]["order"].clone();
+    cancelled[0]["data"]["size_remaining"] = json!("0");
+    let mut closed = open.clone();
+    closed["data"]["orders"] = json!([]);
+    let mut fills = reads["fills"].clone();
+    fills["data"]["items"] = json!([]);
+    for (verb, endpoint, payload) in [
+        (
+            "GET",
+            format!("/api/v1/accounts/{OWNER}/trading-keys"),
+            keys,
+        ),
+        ("POST", "/api/v1/orders".into(), placed),
+        ("POST", "/api/v1/cancels".into(), cancelled),
+        ("GET", format!("/api/v1/accounts/{OWNER}/fills"), fills),
+    ] {
+        Mock::given(method(verb))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(payload))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v1/accounts/{OWNER}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(open))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v1/accounts/{OWNER}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(closed))
+        .with_priority(2)
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = client(&server, Duration::from_secs(1));
+    let credentials = credentials();
+    commands::execute(
+        &client,
+        &Command::Auth(pascal_cli::cli::AuthCommand::Check),
+        Some(&credentials),
+    )
+    .await
+    .expect("registered key");
+    let cli = Cli::try_parse_from([
+        "pascal",
+        "order",
+        "place",
+        SYMBOL,
+        "--owner",
+        OWNER,
+        "--side",
+        "bid",
+        "--price",
+        "0.55",
+        "--size",
+        "1",
+        "--client-order-id",
+        "42",
+        "--post-only",
+        "--dry-run",
+        "--config",
+        "/nonexistent/preview.json",
+    ])
+    .expect("order");
+    let preview = commands::run(&cli).await.expect("offline preview");
+    assert_eq!(
+        serde_json::to_value(preview).expect("JSON")["data"]["dry_run"],
+        true
+    );
+    assert_eq!(server.received_requests().await.expect("requests").len(), 1);
+    commands::execute(&client, &cli.command, Some(&credentials))
+        .await
+        .expect("place");
+    let account = Cli::try_parse_from(["pascal", "account", "get", OWNER, "--symbol", SYMBOL])
+        .expect("account");
+    let open = commands::execute(&client, &account.command, None)
+        .await
+        .expect("inspect");
+    assert_eq!(
+        serde_json::to_value(open).expect("JSON")["data"]["orders"][0]["client_order_id"],
+        "42"
+    );
+    let fills = Cli::try_parse_from(["pascal", "account", "fills", OWNER, "--symbol", SYMBOL])
+        .expect("fills");
+    commands::execute(&client, &fills.command, None)
+        .await
+        .expect("inspect fills");
+    let cancel = Cli::try_parse_from([
+        "pascal",
+        "order",
+        "cancel",
+        "--owner",
+        OWNER,
+        "--client-order-id",
+        "42",
+    ])
+    .expect("cancel");
+    commands::execute(&client, &cancel.command, Some(&credentials))
+        .await
+        .expect("cancel");
+    let closed = commands::execute(&client, &account.command, None)
+        .await
+        .expect("inspect after cancel");
+    assert_eq!(
+        serde_json::to_value(closed).expect("JSON")["data"]["orders"],
+        json!([])
+    );
+    assert_eq!(server.received_requests().await.expect("requests").len(), 6);
+}

@@ -6,7 +6,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{IdentityResult, VersionResult, accounts, markets, orders};
+use super::{IdentityResult, VersionResult, accounts, auth, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
 use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
@@ -31,6 +31,8 @@ pub struct Catalog {
     pub success: Value,
     /// JSON Schema of every JSON failure response, including usage errors.
     pub failure: Value,
+    /// Shared data schema for order --dry-run results; no credentials or network are used.
+    pub preview: Value,
     pub commands: Vec<CommandSchema>,
 }
 
@@ -105,7 +107,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 16] {
+fn definitions() -> [Definition; 17] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -123,6 +125,7 @@ fn definitions() -> [Definition; 16] {
         Definition::new::<ConfigureParams, IdentityResult>(&["auth", "configure"], false)
             .mutating(),
         Definition::new::<EmptyParams, IdentityResult>(&["auth", "status"], false).authenticated(),
+        Definition::new::<EmptyParams, auth::CheckResult>(&["auth", "check"], true).authenticated(),
         Definition::new::<PlaceParams, orders::PlaceResult>(&["order", "place"], true)
             .mutating()
             .authenticated(),
@@ -195,6 +198,7 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
         global_input: schema::<GlobalArgs>(),
         success: schema::<Success<Value>>(),
         failure: schema::<Failure<'static>>(),
+        preview: schema::<orders::Preview>(),
         commands,
     }))
 }

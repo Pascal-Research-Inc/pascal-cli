@@ -60,6 +60,18 @@ pub fn write_success(
                     ("Owner", r.data.owner.to_string()),
                     ("Signer", r.data.signer.clone()),
                 ]),
+                CommandResult::AuthCheck(r) => details(&[
+                    ("Owner", r.data.owner.to_string()),
+                    ("Signer", r.data.key.typed.trading_key.clone()),
+                    ("Name", r.data.key.typed.name.clone()),
+                    (
+                        "Expires at (Unix ms)",
+                        r.data.key.typed.expiration_ts_ms.clone(),
+                    ),
+                ]),
+                CommandResult::OrderPreview(r) => {
+                    serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
+                }
                 CommandResult::OrderPlace(r) => orders::placed(&r.data.typed),
                 CommandResult::OrderCancel(r) => orders::order(&r.data.typed),
                 CommandResult::OrderCancelAll(r) => orders::cancelled(&r.data.typed),

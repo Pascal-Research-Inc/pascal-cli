@@ -76,6 +76,7 @@ fn stdio_initializes_discovers_read_tools_and_reports_errors_without_human_outpu
     assert_eq!(tools.len(), 9);
     assert!(list["result"].get("nextCursor").is_none());
     for tool in tools {
+        assert_ne!(tool["name"], "pascal_auth_check");
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         jsonschema::validator_for(&tool["inputSchema"]).expect("valid input schema");
         assert!(tool.get("outputSchema").is_none());
@@ -140,6 +141,7 @@ fn trading_tools_require_startup_opt_in_and_reject_another_owner_locally() {
     let tools = list["result"]["tools"].as_array().expect("tools");
     assert_eq!(tools.len(), 12);
     for tool in tools {
+        assert_ne!(tool["name"], "pascal_auth_check");
         let trading = tool["name"]
             .as_str()
             .expect("name")

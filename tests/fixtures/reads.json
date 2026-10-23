@@ -307,5 +307,19 @@
     "seq": "67891",
     "state_time_ms": "1731536000050",
     "server_time_ms": "1731536000123"
+  },
+  "trading_keys": {
+    "status": "success",
+    "data": [
+      {
+        "trading_key": "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1",
+        "name": "api-doc-key",
+        "expiration_ts_ms": "1732140800000",
+        "open_order_count": "2"
+      }
+    ],
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
   }
 }

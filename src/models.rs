@@ -641,6 +641,19 @@ pub struct Cancellation {
     pub orders: Vec<Order>,
 }
 
+/// An active trading-key entry returned by the public account API.
+#[derive(Deserialize, JsonSchema)]
+pub struct TradingKey {
+    /// Public key authorized to trade for the account.
+    pub trading_key: String,
+    /// Public label assigned to the key.
+    pub name: String,
+    /// Expiration in Unix milliseconds, encoded as an integer string.
+    pub expiration_ts_ms: String,
+    /// Account orders currently open under this key, encoded as an integer string.
+    pub open_order_count: String,
+}
+
 impl Market {
     /// Contracts traded in 24 hours, counting each trade once by its taker side.
     pub fn volume_24h(&self) -> Option<u128> {

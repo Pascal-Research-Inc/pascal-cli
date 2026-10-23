@@ -31,6 +31,11 @@ pub struct GlobalArgs {
     #[serde(default)]
     pub yes: bool,
 
+    /// Preview an order locally without loading credentials, signing, or submitting it.
+    #[arg(long, global = true)]
+    #[serde(default)]
+    pub dry_run: bool,
+
     /// Output format (default: table on a terminal, JSON otherwise).
     #[arg(short, long, global = true, value_enum, env = "PASCAL_CLI_OUTPUT")]
     #[serde(default)]
@@ -94,6 +99,8 @@ pub enum AuthCommand {
     Configure(ConfigureParams),
     /// Show the configured owner and derived signer without exposing secrets
     Status,
+    /// Verify that the configured trading key is active and unexpired through the public API
+    Check,
 }
 
 #[derive(Debug, clap::Args, Deserialize)]
@@ -105,7 +112,7 @@ pub struct McpParams {
     pub enable_trading: bool,
 }
 
-#[derive(Debug, Subcommand, Deserialize, Serialize)]
+#[derive(Debug, Subcommand, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OrderCommand {
     /// Place a limit order, optionally replacing an existing client order ID

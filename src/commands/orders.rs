@@ -2,7 +2,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use super::CommandResult;
 use crate::{
@@ -18,6 +21,25 @@ use crate::{
 pub type PlaceResult = Success<Raw<Placement>>;
 pub type CancelResult = Success<Raw<Order>>;
 pub type CancelAllResult = Success<Raw<Cancellation>>;
+
+/// Locally validated order parameters. This does not establish exchange acceptance.
+#[derive(Serialize, JsonSchema)]
+pub struct Preview {
+    /// Always true; this operation has not been signed or submitted.
+    #[schemars(extend("const" = true))]
+    dry_run: bool,
+    /// Normalized order inputs, including the explicitly supplied owner.
+    #[schemars(with = "OrderCommand")]
+    pub operation: Value,
+}
+
+pub fn preview(command: &OrderCommand) -> Result<Success<Preview>, CliError> {
+    command.validate()?;
+    Ok(Success::new(Preview {
+        dry_run: true,
+        operation: serde_json::to_value(command).expect("order parameters"),
+    }))
+}
 
 pub async fn execute(
     client: &Client,

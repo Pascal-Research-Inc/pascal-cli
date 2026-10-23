@@ -121,6 +121,7 @@ Configure its existing file:
 chmod 600 /path/to/trading-key
 pascal auth configure OWNER --key-file /path/to/trading-key
 pascal auth status
+pascal auth check
 ```
 
 Key files contain either base58 text or a Solana JSON byte array: a 32-byte seed
@@ -133,6 +134,13 @@ location is `$XDG_CONFIG_HOME/pascal/config.json`, or
 `--config PATH` or `PASCAL_CLI_CONFIG`. `auth status` shows the locally derived
 public identity; it does not contact the exchange or verify key registration.
 `auth configure` does not register a key on the exchange.
+
+`auth check` reads the owner's active trading keys through the public API, matches
+the locally derived signer, and checks expiration against the system clock. It
+returns the owner, matching public key record, and API freshness metadata. Missing
+keys return `TRADING_KEY_INACTIVE`; expired records return `TRADING_KEY_EXPIRED`.
+This is an explicit check, separate from order submission; authorization can
+change afterward. Keep the system clock synchronized.
 
 Each order command requires the owner explicitly and checks it against the
 configuration. These commands submit to production:
@@ -148,6 +156,20 @@ An interactive terminal shows the operation and asks for confirmation. Scripts
 must pass `--yes` to authorize submission; `--yes` also skips the terminal prompt.
 Choose an explicit client order ID below `18446744073709551615`, unique across
 the owner's open orders. Prices use exact decimal strings, never floating point.
+
+Add `--dry-run` to any of the three order commands for an unsigned local preview:
+
+```sh
+pascal order place EXAMPLE.ALICE --owner OWNER --side bid --price 0.55 --size 1 --client-order-id 1001 --dry-run
+```
+
+A preview validates and normalizes the supplied inputs. It needs no configuration
+or key file, makes no HTTP requests, and requires no confirmation or `--yes`.
+It returns `data.dry_run: true` and the operation with its normalized parameters.
+It does not verify account authorization, balances, tick rules, or exchange
+acceptance. Use `auth check` separately to inspect the configured key. `--dry-run`
+applies only to CLI order commands; MCP order tools still require acknowledgement
+and submit writes when called.
 
 Placement supports limit orders with `--tif gtc|gtt|ioc` (default `gtc`),
 `--post-only`, and `--reduce-only`. GTT requires `--expires-ts-ms`; other time-in-force
@@ -184,6 +206,45 @@ snapshot does not prove rejection: it may have filled or already closed. Client
 order IDs are unique across open orders, so resubmitting after an order closes
 can create another order. Reconcile the original request before deciding on
 another write; the CLI does not automatically resolve ambiguous outcomes.
+
+### Controlled integration test
+
+The automated workflow test uses local mocks. For a live verification, first
+choose the configured owner, a real market, an acceptable one-contract limit
+price, and a client order ID you have not used. These values must be reviewed
+before submission. A post-only order avoids an immediate crossing execution but
+can still fill while resting.
+
+```sh
+test_owner=OWNER_PUBLIC_KEY
+test_symbol=EVENT.MARKET
+test_price=YOUR_LIMIT_PRICE
+test_client_order_id=UNUSED_CLIENT_ORDER_ID
+
+pascal auth status
+pascal auth check
+pascal market book "$test_symbol"
+pascal account get "$test_owner" --symbol "$test_symbol"
+pascal order place "$test_symbol" --owner "$test_owner" --side bid --price "$test_price" --size 1 --client-order-id "$test_client_order_id" --post-only --dry-run
+```
+
+Review the preview. Only after approving these exact production parameters,
+submit the same operation and confirm the terminal prompt:
+
+```sh
+pascal order place "$test_symbol" --owner "$test_owner" --side bid --price "$test_price" --size 1 --client-order-id "$test_client_order_id" --post-only
+pascal account get "$test_owner" --symbol "$test_symbol" -o json
+pascal account fills "$test_owner" --symbol "$test_symbol" -o json
+pascal order cancel --owner "$test_owner" --client-order-id "$test_client_order_id"
+pascal account get "$test_owner" --symbol "$test_symbol" -o json
+pascal account fills "$test_owner" --symbol "$test_symbol" -o json
+```
+
+Inspect records for that client order ID and retain the results. Cancel only that
+order; `cancel-all` would affect unrelated orders in the market. If it has already
+filled or closed, cancellation may return not found. For an unknown outcome,
+follow the reconciliation guidance above instead of resubmitting. Refresh cached
+snapshots and page through fills as needed. This manual test is not run by CI.
 
 ## Output
 
@@ -237,6 +298,10 @@ The shared `failure` schema covers usage and runtime errors. Global options are
 described separately. `pascal schema market list` limits discovery to that command;
 `pascal schema market` describes the group.
 
+Order commands with `--dry-run` return preview data instead of the normal exchange
+result. Validate that data against the catalog's shared `preview` schema. Command
+authentication and network metadata describe normal execution; previews are local.
+
 Input types are shared by CLI parsing and JSON callers. Response models in
 `src/models.rs` follow the [public API reference](https://docs.pascal.trade/llms/api.txt),
 with documented fields and descriptions. JSON Schemas are derived from these local
@@ -289,6 +354,10 @@ confirmation. Every order call must include `"acknowledged": true`, the MCP
 equivalent of CLI `--yes`. Missing, false, or non-boolean acknowledgements fail
 before signing or sending. Key material and configuration operations are not
 exposed as tools.
+
+The trading opt-in is restricted to these three named order operations. It does
+not grant access to other authenticated or mutating commands added to the catalog.
+Local configuration and `auth check` remain CLI operations.
 
 ### Output compatibility
 
