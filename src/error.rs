@@ -41,7 +41,7 @@ pub struct CliError {
     pub message: String,
     /// Whether repeating the same read later may succeed.
     pub retryable: bool,
-    /// Public request details for reconciling a write. Never includes key material.
+    /// Public failure context, including write reconciliation details. Never includes key material.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Box<Value>>,
     #[serde(skip)]

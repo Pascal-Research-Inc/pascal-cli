@@ -10,12 +10,14 @@ use super::{IdentityResult, VersionResult, accounts, auth, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
 use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
+use crate::models::{Book, Candle, Trade};
 use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::response::{Failure, SCHEMA_VERSION, Success};
+use crate::watch::{models as ws, params as watch};
 
 #[derive(Serialize, JsonSchema)]
 pub struct Catalog {
@@ -33,6 +35,8 @@ pub struct Catalog {
     pub failure: Value,
     /// Shared data schema for order --dry-run results; no credentials or network are used.
     pub preview: Value,
+    /// Shared watch envelope. Each message payload uses the command's output schema.
+    pub stream: Value,
     pub commands: Vec<CommandSchema>,
 }
 
@@ -43,8 +47,10 @@ pub struct CommandSchema {
     pub args: Vec<Argument>,
     /// JSON Schema for shared operation parameters, including typed defaults.
     pub input: Value,
-    /// JSON Schema of the response data alone.
+    /// JSON Schema of data for finite commands, or data.message.data for watch commands.
     pub output: Value,
+    /// Emits JSON Lines using the catalog's shared stream envelope; not an MCP tool.
+    pub streaming: bool,
     pub read_only: bool,
     pub auth_required: bool,
     pub network_required: bool,
@@ -72,6 +78,7 @@ struct Definition {
     network: bool,
     read_only: bool,
     auth: bool,
+    streaming: bool,
 }
 
 impl Definition {
@@ -83,6 +90,7 @@ impl Definition {
             network,
             read_only: true,
             auth: false,
+            streaming: false,
         }
     }
 
@@ -92,6 +100,10 @@ impl Definition {
     }
     fn authenticated(mut self) -> Self {
         self.auth = true;
+        self
+    }
+    fn streaming(mut self) -> Self {
+        self.streaming = true;
         self
     }
 }
@@ -107,7 +119,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 17] {
+fn definitions() -> [Definition; 25] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -136,6 +148,36 @@ fn definitions() -> [Definition; 17] {
             .mutating()
             .authenticated(),
         Definition::new::<SchemaParams, Success<Catalog>>(&["schema"], false),
+        Definition::new::<watch::MarketParams, Success<Book>>(&["watch", "book"], true).streaming(),
+        Definition::new::<watch::MarketParams, Success<Vec<Trade>>>(&["watch", "trades"], true)
+            .streaming(),
+        Definition::new::<watch::StreamOptions, Success<Vec<Trade>>>(
+            &["watch", "all-trades"],
+            true,
+        )
+        .streaming(),
+        Definition::new::<watch::StreamOptions, Success<Vec<Trade>>>(
+            &["watch", "filtered-trades"],
+            true,
+        )
+        .streaming(),
+        Definition::new::<watch::CandleParams, Success<Vec<Candle>>>(&["watch", "candles"], true)
+            .streaming(),
+        Definition::new::<watch::CandleParams, Success<Vec<ws::MarkPriceCandle>>>(
+            &["watch", "mark-price-candles"],
+            true,
+        )
+        .streaming(),
+        Definition::new::<watch::AccountParams, Success<ws::AccountUpdate>>(
+            &["watch", "account"],
+            true,
+        )
+        .streaming(),
+        Definition::new::<watch::StreamOptions, Success<Vec<ws::MarketUpdate>>>(
+            &["watch", "markets"],
+            true,
+        )
+        .streaming(),
     ]
 }
 
@@ -175,6 +217,7 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
             args: describe_args(command, false),
             input: (def.input)(),
             output: (def.output)(),
+            streaming: def.streaming,
             read_only: def.read_only,
             auth_required: def.auth,
             network_required: def.network,
@@ -192,13 +235,14 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
         name: root.get_name().into(),
         version: env!("CARGO_PKG_VERSION").into(),
         schema_version: SCHEMA_VERSION,
-        usage: "JSON responses use stdout, including failures. Exit status is 0 on success, 1 for runtime failures, and 2 for invalid arguments. Help and --version are text. Explicit -o overrides PASCAL_CLI_OUTPUT; otherwise terminals use table output and pipes use JSON.".into(),
+        usage: "JSON responses use stdout, including failures. Watch emits JSON Lines using stream; validate data.message.data against the command's output schema. Reconnecting means continuity was lost: discard prior local state and wait for a fresh snapshot. Exit status is 0 on success, 1 for runtime failures, and 2 for invalid arguments. Help and --version are text. Explicit -o overrides PASCAL_CLI_OUTPUT; otherwise terminals use table output and pipes use JSON.".into(),
         model_policy: "Response models are maintained from https://docs.pascal.trade/llms/api.txt; JSON Schemas are derived from these local types. Output enum values remain open strings. Raw JSON preserves unknown additive fields, missing fields, and nulls. The mcp service runs a separate protocol and is not a finite operation in this catalog.".into(),
         global_args: describe_args(&root, true),
         global_input: schema::<GlobalArgs>(),
         success: schema::<Success<Value>>(),
         failure: schema::<Failure<'static>>(),
         preview: schema::<orders::Preview>(),
+        stream: schema::<Success<ws::StreamEvent>>(),
         commands,
     }))
 }

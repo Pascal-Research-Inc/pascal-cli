@@ -42,6 +42,7 @@ impl Server {
             .into_iter()
             .filter(|c| {
                 c.network_required
+                    && !c.streaming
                     && (c.read_only && !c.auth_required
                         || credentials.is_some() && is_order_write(&c.command))
             })

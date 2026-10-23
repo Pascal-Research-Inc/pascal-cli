@@ -93,6 +93,7 @@ async fn run_at(
         }
         Command::Order(_) => execute(&client()?, &cli.command, credentials).await,
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
+        Command::Watch(_) => Err(CliError::usage("watch is a streaming service")),
         Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command, None).await,
     }
 }
@@ -147,8 +148,10 @@ pub async fn execute(
                 .await
                 .map(|result| CommandResult::AuthCheck(Box::new(result)))
         }
-        Command::Schema(_) | Command::Version | Command::Mcp(_) | Command::Auth(_) => {
-            Err(CliError::usage("expected an API operation"))
-        }
+        Command::Schema(_)
+        | Command::Version
+        | Command::Mcp(_)
+        | Command::Watch(_)
+        | Command::Auth(_) => Err(CliError::usage("expected an API operation")),
     }
 }

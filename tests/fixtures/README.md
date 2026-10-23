@@ -34,3 +34,10 @@ Tests compare both permit bytes and signatures against them.
 Replace Orders, Cancel Orders, and Mass Cancel Orders response example. Tests
 submit only one item per request, matching that fixture size. Tests send writes
 only to local mock servers.
+
+`websocket.json` contains every server message example from the public Market Data
+WebSocket section, retrieved on 2026-10-23. Tests also use the documented REST
+account example as a WebSocket snapshot, and the all-trades example for the
+filtered-trades channel, whose documented payload is identical. Additional test
+messages exercise partial updates, reconnects, heartbeats, and additive fields.
+WebSocket protocol tests connect only to local servers.

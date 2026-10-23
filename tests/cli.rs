@@ -71,6 +71,11 @@ fn invalid_arguments_are_json_usage_errors_with_exit_2() {
         vec!["market", "get", "A.B", "--", "-otable"],
         vec!["version", "--dry-run"],
         vec!["mcp", "--dry-run"],
+        vec!["watch", "book", "A.B", "--count", "0"],
+        vec!["watch", "all-trades", "--duration", "0"],
+        vec!["watch", "account", "invalid"],
+        vec!["watch", "candles", "A.B", "--interval", "1s"],
+        vec!["watch", "book", "A.B", "--dry-run"],
     ] {
         let output = run(&args, None);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -158,6 +163,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
         }
         let name = command["command"].as_str().expect("command name");
         let trading = name.starts_with("order ");
+        assert_eq!(command["streaming"], name.starts_with("watch "));
         assert_eq!(command["read_only"], !trading && name != "auth configure");
         assert_eq!(
             command["auth_required"],

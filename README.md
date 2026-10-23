@@ -106,7 +106,30 @@ exclusive. Fill history also supports a single-market `--symbol` filter.
 
 Freshness metadata is preserved in `meta`; an account or book snapshot may be
 served from a short-lived cache. These are bounded REST reads, not live streams.
-The CLI does not fetch subsequent pages or retry automatically.
+The CLI does not fetch subsequent pages or retry REST requests automatically.
+
+## WebSocket watch
+
+Stream public market and account data over [WebSocket](https://docs.pascal.trade/llms/api.txt#market-data-websocket), without credentials:
+
+```sh
+pascal watch book EXAMPLE.ALICE
+pascal watch trades EXAMPLE.ALICE
+pascal watch all-trades
+pascal watch filtered-trades
+pascal watch candles EXAMPLE.ALICE --interval 1m
+pascal watch mark-price-candles EXAMPLE.ALICE --interval 1m
+pascal watch account OWNER
+pascal watch markets
+```
+
+Terminals show readable updates; pipes and `-o json` produce JSON Lines, with API
+snapshots and updates in `data.message`. Use `--count N` to limit data messages or
+`--duration SECONDS` to limit runtime. Ctrl-C stops the stream.
+
+Reconnects start a fresh subscription and report possible gaps; missed history is
+not replayed. Use `--no-reconnect` to exit on disconnect. See
+`pascal watch <command> --help` for options.
 
 ## Trading
 
@@ -255,8 +278,8 @@ snapshots and page through fills as needed. This manual test is not run by CI.
 ## Output
 
 On a terminal, commands print a fixed human-readable view. When stdout is piped, or
-with `-o json`, they print one JSON response with complete data. To choose specific
-fields, filter the JSON with a tool such as [jq](https://jqlang.org):
+with `-o json`, they print one JSON response with complete data (one per event for
+watch). To choose specific fields, filter the JSON with a tool such as [jq](https://jqlang.org):
 
 ```sh
 pascal market list -o json | jq '.data[] | {symbol, mark_price}'
@@ -287,7 +310,7 @@ missing required field. Invalid arguments exit with status 2 and a structured
 responses, including failures, use stdout. Help and `--version` are text exceptions.
 
 Requests use Pascal's production API at `https://data.pascal.trade` with a 15-second
-timeout, which `--timeout` or `PASCAL_CLI_TIMEOUT` overrides. Requests are not retried.
+timeout, which `--timeout` or `PASCAL_CLI_TIMEOUT` overrides. REST requests are not retried.
 
 ## Schema
 
@@ -296,7 +319,7 @@ includes its arguments, examples, authentication and network requirements, and
 standalone JSON Schemas for:
 
 - `input`: shared operation parameters, including typed defaults, bounds, and enums.
-- `output`: the successful response's `data`.
+- `output`: the successful response's `data`, or `data.message.data` for watch.
 
 The catalog describes the `success` envelope once, including metadata. Validate a
 successful result against `success` and its `data` against the command's `output`.
@@ -304,19 +327,21 @@ The shared `failure` schema covers usage and runtime errors. Global options are
 described separately. `pascal schema market list` limits discovery to that command;
 `pascal schema market` describes the group.
 
+Watch commands use the shared `stream` envelope; validate `data.message.data`
+against their `output`. Discover them with `pascal schema watch`.
+
 Order commands with `--dry-run` return preview data instead of the normal exchange
 result. Validate that data against the catalog's shared `preview` schema. Command
 authentication and network metadata describe normal execution; previews are local.
 
 Input types are shared by CLI parsing and JSON callers. Response models in
-`src/models.rs` follow the [public API reference](https://docs.pascal.trade/llms/api.txt),
+`src/models.rs` and `src/watch/models.rs` follow the [public API reference](https://docs.pascal.trade/llms/api.txt),
 with documented fields and descriptions. JSON Schemas are derived from these local
 Rust types. Output enum values remain strings to accept new values, and optional
 category-specific metadata fields describe the documented variants. JSON output
 preserves complete API objects, including additional fields.
 
-The catalog describes finite operations. `mcp` is a stdio service with its own
-protocol, rather than a command returning one JSON response.
+The MCP stdio service is excluded from the catalog. Watch streams are CLI-only.
 
 ## MCP
 

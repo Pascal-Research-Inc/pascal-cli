@@ -51,6 +51,19 @@ async fn main() -> ExitCode {
             Err(error) => report(&error, OutputFormat::Table),
         };
     }
+    if let cli::Command::Watch(command) = &cli.command {
+        return match pascal_cli::watch::run(
+            command,
+            std::time::Duration::from_secs(cli.global.timeout.get()),
+            format,
+        )
+        .await
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(pascal_cli::watch::Error::Output(error)) => finish(Err(error), format),
+            Err(pascal_cli::watch::Error::Api(error)) => report(&error, format),
+        };
+    }
     let credentials = match prepare_order(&cli) {
         Ok(credentials) => credentials,
         Err(error) => return report(&error, format),

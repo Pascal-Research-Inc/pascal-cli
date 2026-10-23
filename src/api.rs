@@ -225,7 +225,7 @@ fn http_error(status: StatusCode) -> CliError {
     )
 }
 
-fn api_error(status: StatusCode, code: String, message: String) -> CliError {
+pub(crate) fn api_error(status: StatusCode, code: String, message: String) -> CliError {
     // Known API codes take precedence; HTTP status classifies unknown codes too.
     let category = match code.as_str() {
         "INVALID_JSON" | "INVALID_REQUEST" => Category::Validation,

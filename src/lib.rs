@@ -11,3 +11,4 @@ pub mod output;
 pub mod params;
 pub mod response;
 pub mod signing;
+pub mod watch;

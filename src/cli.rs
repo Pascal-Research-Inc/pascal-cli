@@ -18,6 +18,7 @@ use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
 };
+use crate::watch::params::WatchCommand;
 
 #[derive(Debug, clap::Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +42,7 @@ pub struct GlobalArgs {
     #[serde(default)]
     pub output: Option<OutputFormat>,
 
-    /// Request timeout in seconds.
+    /// Request timeout in seconds; watch disconnects after 20 seconds plus this value without a frame.
     #[arg(long, global = true, default_value_t = default_timeout(), env = "PASCAL_CLI_TIMEOUT")]
     #[serde(default = "default_timeout")]
     #[schemars(range(max = u64::MAX))]
@@ -81,6 +82,9 @@ pub enum Command {
     /// Place or cancel orders using the configured trading key
     #[command(subcommand)]
     Order(OrderCommand),
+    /// Stream public WebSocket snapshots and updates; no credentials required
+    #[command(subcommand)]
+    Watch(WatchCommand),
     /// Serve tools over MCP stdio; trading requires explicit opt-in
     Mcp(McpParams),
     /// Show the installed CLI and JSON contract versions

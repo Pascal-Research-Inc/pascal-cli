@@ -3,6 +3,9 @@
 mod markets;
 mod orders;
 mod reads;
+mod watch;
+
+pub use watch::write_stream;
 
 use std::io::{self, IsTerminal, Write};
 
@@ -17,7 +20,7 @@ use crate::response::Failure;
 #[derive(Debug, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum OutputFormat {
-    /// One JSON response.
+    /// One JSON response, or one event per line for watch streams.
     Json,
     /// Human-readable output.
     Table,
