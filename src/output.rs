@@ -1,5 +1,6 @@
 //! Presentation adapter. Shared operations never build human output.
 
+mod history;
 mod markets;
 mod orders;
 mod reads;
@@ -56,9 +57,19 @@ pub fn write_success(
                 CommandResult::MarketBook(r) => reads::book(&r.data.typed),
                 CommandResult::MarketTrades(r) => reads::trades(&r.data.typed),
                 CommandResult::MarketCandles(r) => reads::candles(&r.data),
+                CommandResult::MarketMarkPriceCandles(r) => history::mark_price_candles(&r.data),
+                CommandResult::MarketBatchCandles(r) => history::batch_candles(&r.data.typed),
+                CommandResult::MarketBatchTrades(r) => history::batch_trades(&r.data.typed),
+                CommandResult::MarketResolved(r) => history::resolved(&r.data),
                 CommandResult::AccountGet(r) => reads::account(&r.data.typed),
                 CommandResult::AccountFills(r) => reads::fills(&r.data.typed),
                 CommandResult::AccountTransfers(r) => reads::transfers(&r.data.typed),
+                CommandResult::AccountPositionHistory(r) => {
+                    history::position_history(&r.data.typed)
+                }
+                CommandResult::AccountResolutions(r) => history::resolutions(&r.data.typed),
+                CommandResult::AccountPnl(r) => history::pnl(&r.data.typed),
+                CommandResult::AccountPnlMovers(r) => history::pnl_movers(&r.data.typed),
                 CommandResult::Identity(r) => details(&[
                     ("Owner", r.data.owner.to_string()),
                     ("Signer", r.data.signer.clone()),

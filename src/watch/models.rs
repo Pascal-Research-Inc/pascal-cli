@@ -9,7 +9,7 @@ use crate::api::Freshness;
 use crate::error::CliError;
 use crate::models::{
     AccountLifetimeStats, AccountRewards, Deposit, Fill, Market, Order, PendingWithdrawal,
-    Position, Transfer, TwitterConnection,
+    Position, PositionHistory, PositionResolution, Transfer, TwitterConnection,
 };
 
 /// Shared stream event data. The surrounding envelope is the usual CLI success envelope.
@@ -50,21 +50,6 @@ pub struct Message<T> {
     /// Global sequence and timestamps. Sequence numbers need not be consecutive.
     #[serde(flatten)]
     pub freshness: Freshness,
-}
-
-/// Mark-price OHLC candle, with no trade-volume fields.
-#[derive(Deserialize, JsonSchema)]
-pub struct MarkPriceCandle {
-    /// Interval opening time in Unix milliseconds.
-    pub time: String,
-    /// Opening mark price in USD.
-    pub open: String,
-    /// Highest mark price in USD.
-    pub high: String,
-    /// Lowest mark price in USD.
-    pub low: String,
-    /// Closing mark price in USD.
-    pub close: String,
 }
 
 /// Account snapshot or incremental update. Omitted fields have not changed.
@@ -109,62 +94,6 @@ pub struct OrderUpdate {
     pub order: Order,
     /// Optional cancellation or adjustment reason; values remain open strings.
     pub update_reason: Option<String>,
-}
-
-/// Settlement of one account position.
-#[derive(Deserialize, JsonSchema)]
-pub struct PositionResolution {
-    /// Resolved market symbol.
-    pub symbol: String,
-    /// Final settlement price in USD.
-    pub resolution: String,
-    /// Signed contracts settled.
-    pub size: String,
-    /// Net collateral change in USD.
-    pub collateral_change_usd: String,
-    /// Realized PnL in USD, excluding fees.
-    pub realized_pnl_usd: String,
-    /// Opening sequence of the settled position, when available.
-    pub position_open_seq: Option<String>,
-    /// Opening time in Unix milliseconds, when available.
-    pub position_open_ts_ms: Option<String>,
-    /// Exchange sequence when settlement applied.
-    pub seq: String,
-    /// Settlement time in Unix milliseconds.
-    pub position_resolution_ts_ms: String,
-}
-
-/// Performance of a completed position lifecycle (or a group in historical API reads).
-#[derive(Deserialize, JsonSchema)]
-pub struct PositionHistory {
-    /// Market symbol.
-    pub symbol: String,
-    /// LONG or SHORT; values remain open strings.
-    pub position_side: String,
-    /// Number of lifecycles; always "1" in account WebSocket updates.
-    pub position_instance_count: String,
-    /// Whether the position was held through settlement.
-    pub held_until_resolution: bool,
-    /// Gross realized PnL in USD, excluding fees.
-    pub realized_pnl_usd: String,
-    /// Contracts added during the lifecycle.
-    pub cumulative_increasing_contracts: String,
-    /// USD notional of increases, excluding fees.
-    pub cumulative_increasing_notional_usd: String,
-    /// USD notional of reductions, excluding fees.
-    pub cumulative_reducing_notional_usd: String,
-    /// Contract-weighted entry price, floored to six decimal places.
-    pub average_increasing_price: String,
-    /// Contract-weighted exit price, floored to six decimal places.
-    pub average_reducing_price: String,
-    /// Opening exchange sequence.
-    pub open_seq: String,
-    /// Opening time in Unix milliseconds.
-    pub open_ts_ms: String,
-    /// Closing exchange sequence.
-    pub close_seq: String,
-    /// Closing time in Unix milliseconds.
-    pub close_ts_ms: String,
 }
 
 /// Listing, display-metadata change, or resolution on the market_update channel.

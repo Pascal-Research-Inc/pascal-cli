@@ -5,6 +5,13 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+mod history;
+pub use history::{
+    AccountHistoryTimeseries, AccountHistoryTimeseriesData, BatchMarkPriceCandles, BatchTrades,
+    Items, MarkPriceCandle, PnlContribution, PnlMovers, PositionHistory, PositionResolution,
+    TimeseriesPoint,
+};
+
 /// A listed market, including its specification, display metadata, and state.
 #[derive(Deserialize, JsonSchema)]
 pub struct Market {

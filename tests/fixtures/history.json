@@ -1,0 +1,280 @@
+{
+  "resolutions": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "resolution": "1.000000",
+          "size": "3",
+          "collateral_change_usd": "3.000000",
+          "realized_pnl_usd": "1.350000",
+          "position_open_seq": "67891",
+          "position_open_ts_ms": "1731536000050",
+          "seq": "67891",
+          "position_resolution_ts_ms": "1731536000050"
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "position_history": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "position_side": "LONG",
+          "position_instance_count": "1",
+          "held_until_resolution": true,
+          "realized_pnl_usd": "1.350000",
+          "cumulative_increasing_contracts": "3",
+          "cumulative_increasing_notional_usd": "1.650000",
+          "cumulative_reducing_notional_usd": "3.000000",
+          "average_increasing_price": "0.550000",
+          "average_reducing_price": "1.000000",
+          "open_seq": "67891",
+          "open_ts_ms": "1731536000050",
+          "close_seq": "67892",
+          "close_ts_ms": "1731536000100"
+        }
+      ],
+      "next_cursor": "realized_pnl:desc:00000000000001350000:00000000000000067892:00000000000000067892:0000000001"
+    },
+    "seq": "67892",
+    "state_time_ms": "1731536000100",
+    "server_time_ms": "1731536000123"
+  },
+  "pnl": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "timeframe": "day",
+          "data": {
+            "account_value_history": [
+              [
+                "1731536000000",
+                "1000.000000"
+              ]
+            ],
+            "total_pnl_history": [
+              [
+                "1731536000000",
+                "30.000000"
+              ]
+            ],
+            "trading_pnl_history": [
+              [
+                "1731536000000",
+                "20.000000"
+              ]
+            ],
+            "referral_rewards_received_history": [
+              [
+                "1731536000000",
+                "3.000000"
+              ]
+            ],
+            "builder_fees_received_history": [
+              [
+                "1731536000000",
+                "2.000000"
+              ]
+            ],
+            "user_rewards_received_history": [
+              [
+                "1731536000000",
+                "5.000000"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "pnl_movers": {
+    "status": "success",
+    "data": {
+      "owner": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+      "window": "7d",
+      "start_ms": "1730930400000",
+      "as_of_ms": "1731536000050",
+      "total_markets": "8",
+      "total_pnl_change_usd": "3410.000000",
+      "entries": [
+        {
+          "market_id": "0",
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "pnl_change_usd": "-2236.000000",
+          "mark_price": "0.180000",
+          "mark_price_start": "0.450000",
+          "position_size_start": "10000",
+          "position_size": "8000",
+          "volume_contracts": "5000",
+          "resolved": false
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "resolved": {
+    "status": "success",
+    "data": [
+      {
+        "symbol": "SIM_EVENT_1.MARKET_1",
+        "taker_fee_rate": "0.001000",
+        "maker_rebate_share": "0.500000",
+        "tick_size_min": "0.010000",
+        "tick_sig_figs": 2,
+        "display_attributes": {
+          "event_description": "API documentation sample market",
+          "expected_resolution_time_ms": "1731536000050",
+          "market_description": "Yes",
+          "reverse_description": "No",
+          "sort_order": "SYMBOL_ASC",
+          "tags": [
+            "Docs"
+          ],
+          "topic": {
+            "id": "docs",
+            "description": "Documentation examples"
+          }
+        },
+        "listing_ts_ms": "1731536000000",
+        "rules_url": "https://sample-rules-url.com/events/SIM_EVENT_1/SIM_EVENT_1.MARKET_1.md",
+        "stats": {
+          "last_24h": {
+            "mark_price_start": "0.520000",
+            "taker_buy_volume": "120",
+            "taker_sell_volume": "90",
+            "taker_buy_volume_notional": "64.800000",
+            "taker_sell_volume_notional": "48.600000",
+            "taker_buy_trade_count": "18",
+            "taker_sell_trade_count": "14",
+            "window_end_ts_ms_exclusive": "1731535980000"
+          },
+          "all_time": {
+            "taker_buy_volume": "1200",
+            "taker_sell_volume": "900",
+            "taker_buy_volume_notional": "648.000000",
+            "taker_sell_volume_notional": "486.000000",
+            "taker_buy_trade_count": "180",
+            "taker_sell_trade_count": "140",
+            "window_end_ts_ms_exclusive": "1731535980000"
+          }
+        },
+        "mark_price": "1.000000",
+        "open_interest": "0",
+        "long_interest": "0",
+        "short_interest": "0",
+        "resolution": {
+          "price": "1.000000",
+          "seq": "67891",
+          "market_resolution_ts_ms": "1731536000050"
+        }
+      }
+    ],
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "mark_price_candles": {
+    "status": "success",
+    "data": [
+      {
+        "time": "1731535960000",
+        "open": "0.540000",
+        "high": "0.580000",
+        "low": "0.530000",
+        "close": "0.560000"
+      }
+    ],
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "mark_price_candles_batch": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "candles": [
+            {
+              "time": "1731535960000",
+              "open": "0.540000",
+              "high": "0.580000",
+              "low": "0.530000",
+              "close": "0.560000"
+            }
+          ]
+        },
+        {
+          "symbol": "SIM_EVENT_1.MARKET_2",
+          "candles": []
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  },
+  "trades_batch": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "symbol": "SIM_EVENT_1.MARKET_1",
+          "trades": [
+            {
+              "trade_id": "555001",
+              "symbol": "SIM_EVENT_1.MARKET_1",
+              "taker_side": "BID",
+              "price": "0.550000",
+              "size": "3",
+              "maker": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
+              "taker": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+              "maker_reduce_only": false,
+              "taker_reduce_only": false,
+              "maker_position_size_prev": "10",
+              "taker_position_size_prev": "0",
+              "seq": "67891",
+              "trade_ts_ms": "1731536000050"
+            }
+          ]
+        },
+        {
+          "symbol": "SIM_EVENT_1.MARKET_2",
+          "trades": [
+            {
+              "trade_id": "555001",
+              "symbol": "SIM_EVENT_1.MARKET_2",
+              "taker_side": "BID",
+              "price": "0.550000",
+              "size": "3",
+              "maker": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
+              "taker": "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB",
+              "maker_reduce_only": false,
+              "taker_reduce_only": false,
+              "maker_position_size_prev": "10",
+              "taker_position_size_prev": "0",
+              "seq": "67891",
+              "trade_ts_ms": "1731536000050"
+            }
+          ]
+        }
+      ]
+    },
+    "seq": "67891",
+    "state_time_ms": "1731536000050",
+    "server_time_ms": "1731536000123"
+  }
+}

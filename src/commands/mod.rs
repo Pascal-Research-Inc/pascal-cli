@@ -40,9 +40,17 @@ pub enum CommandResult {
     MarketBook(Box<markets::BookResult>),
     MarketTrades(Box<markets::TradesResult>),
     MarketCandles(markets::CandlesResult),
+    MarketMarkPriceCandles(markets::MarkPriceCandlesResult),
+    MarketBatchCandles(markets::BatchCandlesResult),
+    MarketBatchTrades(markets::BatchTradesResult),
+    MarketResolved(markets::ListResult),
     AccountGet(Box<accounts::GetResult>),
     AccountFills(Box<accounts::FillsResult>),
     AccountTransfers(Box<accounts::TransfersResult>),
+    AccountPositionHistory(Box<accounts::PositionHistoryResult>),
+    AccountResolutions(Box<accounts::ResolutionsResult>),
+    AccountPnl(Box<accounts::PnlResult>),
+    AccountPnlMovers(Box<accounts::PnlMoversResult>),
     Version(VersionResult),
     Schema(Box<Success<schema::Catalog>>),
     Identity(IdentityResult),
@@ -139,6 +147,18 @@ pub async fn execute(
             MarketCommand::Candles(p) => markets::candles(client, p)
                 .await
                 .map(CommandResult::MarketCandles),
+            MarketCommand::MarkPriceCandles(p) => markets::mark_price_candles(client, p)
+                .await
+                .map(CommandResult::MarketMarkPriceCandles),
+            MarketCommand::MarkPriceCandlesBatch(p) => markets::mark_price_candles_batch(client, p)
+                .await
+                .map(CommandResult::MarketBatchCandles),
+            MarketCommand::TradesBatch(p) => markets::trades_batch(client, p)
+                .await
+                .map(CommandResult::MarketBatchTrades),
+            MarketCommand::Resolved(p) => markets::resolved(client, p)
+                .await
+                .map(CommandResult::MarketResolved),
         },
         Command::Account(command) => match command {
             AccountCommand::Get(p) => accounts::get(client, p)
@@ -150,6 +170,18 @@ pub async fn execute(
             AccountCommand::Transfers(p) => accounts::transfers(client, p)
                 .await
                 .map(|r| CommandResult::AccountTransfers(Box::new(r))),
+            AccountCommand::PositionHistory(p) => accounts::position_history(client, p)
+                .await
+                .map(|r| CommandResult::AccountPositionHistory(Box::new(r))),
+            AccountCommand::Resolutions(p) => accounts::resolutions(client, p)
+                .await
+                .map(|r| CommandResult::AccountResolutions(Box::new(r))),
+            AccountCommand::Pnl(p) => accounts::pnl(client, p)
+                .await
+                .map(|r| CommandResult::AccountPnl(Box::new(r))),
+            AccountCommand::PnlMovers(p) => accounts::pnl_movers(client, p)
+                .await
+                .map(|r| CommandResult::AccountPnlMovers(Box::new(r))),
         },
         Command::Order(command) => {
             let credentials =

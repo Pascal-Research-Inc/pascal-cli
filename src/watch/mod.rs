@@ -14,9 +14,9 @@ use tokio_tungstenite::tungstenite::{self, Message as Frame};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 use crate::error::{Category, CliError};
-use crate::models::{Book, Candle, Trade};
+use crate::models::{Book, Candle, MarkPriceCandle, Trade};
 use crate::output::{self, OutputFormat};
-use models::{AccountUpdate, MarkPriceCandle, MarketUpdate, Message, StreamEvent};
+use models::{AccountUpdate, MarketUpdate, Message, StreamEvent};
 use params::WatchCommand;
 
 pub const WS_URL: &str = "wss://data.pascal.trade/ws";

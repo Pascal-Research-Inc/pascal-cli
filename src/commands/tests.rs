@@ -85,6 +85,40 @@ async fn account_reads_default_to_config_and_explicit_owners_bypass_it() {
             .await
             .expect("explicit public read without config");
     }
+    let history: Value = serde_json::from_str(include_str!("../../tests/fixtures/history.json"))
+        .expect("history examples");
+    for (operation, version, endpoint, sample) in [
+        (
+            "position-history",
+            "v2",
+            "position-instances",
+            "position_history",
+        ),
+        ("resolutions", "v1", "position-resolutions", "resolutions"),
+        ("pnl", "v1", "history", "pnl"),
+        ("pnl-movers", "v1", "pnl-movers", "pnl_movers"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/{version}/accounts/{owner}/{endpoint}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&history[sample]))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let mut args = vec![
+            "pascal",
+            "account",
+            operation,
+            "--config",
+            config.to_str().expect("path"),
+        ];
+        if operation == "pnl-movers" {
+            args.extend(["--window", "7d"]);
+        }
+        let mut cli = Cli::try_parse_from(args).expect("default owner");
+        super::run_at(&mut cli, &server.uri(), None)
+            .await
+            .expect("history without key file");
+    }
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
 

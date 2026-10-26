@@ -69,7 +69,7 @@ pascal schema
 pascal version -o json
 ```
 
-Examples use `EXAMPLE.ALICE` as a placeholder; replace it with a symbol returned by
+Replace example symbols such as `EXAMPLE.ALICE` with symbols returned by
 `market list`.
 
 `market list` returns unresolved markets ranked by contracts traded in the last 24
@@ -89,11 +89,35 @@ and pending transfers; `--symbol` filters orders and positions, and
 Search accepts 3 to 64 characters after trimming, `--status live|resolved|all`, and
 `--sort volume_24h|volume_all_time`. Its limit is 1 to 100, default 20. Candles
 accept `--interval 1m|5m|15m|1h|4h|12h|1d`, `--end-time-ms` (exclusive, defaults to
-now), and a limit of 1 to 500, default 20.
+now), and a limit of 1 to 500, default 20. Add an inclusive `--start-time-ms` for an
+explicit range instead of a candle count.
+
+### History
+
+```sh
+pascal account position-history --symbols EXAMPLE.ALICE --limit 20
+pascal account resolutions
+pascal account pnl
+pascal account pnl-movers --window 7d
+pascal market resolved --lookback 3d
+pascal market mark-price-candles EXAMPLE.ALICE --interval 1h
+pascal market mark-price-candles-batch --symbols EXAMPLE.ALICE,EXAMPLE.BOB
+pascal market trades-batch --symbols EXAMPLE.ALICE,EXAMPLE.BOB
+```
+
+`account closed-positions` aliases `position-history`. Position and resolution
+PnL excludes fees. `pnl` returns the API's complete stored histories for all four
+timeframes; its table shows the latest sample per series. PnL and rewards are
+cumulative since account inception, with no live point added by the CLI.
+`pnl-movers` shows net trading PnL changes, including closed and resolved positions.
+
+Batch reads accept up to 20 symbols; unknown symbols are omitted. Batch mark-price
+candles are capped at 200 per market. Batch trades return recent trades; use
+`market trades` to page further back. See each command's `--help` for filters and limits.
 
 ### Pagination and freshness
 
-Trades, fills, and transfers return one page per invocation, with a limit of 1 to
+Trades, fills, transfers, and resolutions return one page per invocation, with a limit of 1 to
 500 (default 20). JSON pages have `data.items` and an optional `data.next_cursor`.
 Continue with the cursor unchanged:
 
@@ -104,6 +128,10 @@ pascal market trades EXAMPLE.ALICE --before-cursor 'CURSOR'
 Use `--at-or-before-seq 'SEQUENCE'` to start from an inclusive exchange sequence
 number, then continue with cursors. The two starting-point flags are mutually
 exclusive. Fill history also supports a single-market `--symbol` filter.
+
+Position history uses `--before-cursor` with a limit of 1 to 1,000 (default 20).
+Keep `--symbols`, `--order-by close_time|realized_pnl`, and `--sort-order asc|desc`
+unchanged when continuing from a cursor. It does not accept a sequence boundary.
 
 Freshness metadata is preserved in `meta`; an account or book snapshot may be
 served from a short-lived cache. These are bounded REST reads, not live streams.
@@ -361,8 +389,8 @@ For a host that accepts an `mcpServers` configuration:
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
 ```
 
-The server exposes nine public read tools by default: market list, get, search, book, trades,
-and candles; account get, fills, and transfers. Names use the form
+The server exposes public market and account reads by default, including history
+and batch reads. Names use the form
 `pascal_market_search`. Tool input schemas come from the same catalog as
 `pascal schema`, and calls use the same operations as the CLI. Tool definitions
 omit the optional MCP `outputSchema` to keep discovery small; response schemas
@@ -429,11 +457,11 @@ python3 -m unittest discover -s tests -p test_install.py
 ```
 
 `src/lib.rs` exposes the shared operations for future adapters. Command syntax lives
-in `src/cli.rs`; validated operation parameters live in `src/params.rs`. Handlers in
+in `src/cli.rs`; validated inputs live in `src/params.rs` and `src/params/`. Handlers in
 `src/commands/` return typed `Success<T>` results without printing or constructing
 human views. `src/response.rs` owns the versioned envelopes and metadata.
 
-`src/models.rs` defines documented API responses and derives their schemas;
+`src/models.rs` and `src/models/` define documented responses and derive their schemas;
 `src/api.rs` handles transport and response decoding. `Raw<T>` pairs preserved API
 JSON with its typed model. Human rendering and final JSON serialization live in
 `src/output.rs` and `src/output/`.

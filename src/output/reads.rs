@@ -18,7 +18,7 @@ pub(super) fn book(book: &Book) -> String {
     table(&["SIDE", "PRICE", "CONTRACTS"], &rows)
 }
 
-fn page<T>(page: &Page<T>, headers: &[&str], row: impl Fn(&T) -> Vec<String>) -> String {
+pub(super) fn page<T>(page: &Page<T>, headers: &[&str], row: impl Fn(&T) -> Vec<String>) -> String {
     let mut text = table(headers, &page.items.iter().map(row).collect::<Vec<_>>());
     if let Some(cursor) = &page.next_cursor {
         text.push_str(&details(&[("Next cursor", cursor.clone())]));

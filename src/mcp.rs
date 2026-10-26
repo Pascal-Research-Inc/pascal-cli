@@ -145,8 +145,8 @@ fn is_order_write(command: &str) -> bool {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         let instructions = match &self.credentials {
-            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; inspect account orders and fills using error.details before another write. One cached snapshot cannot prove rejection. Results match CLI JSON. History returns one page; pass data.next_cursor as before_cursor.", credentials.owner),
-            None => "Public Pascal reads only. Omitted owners default to the configured account. Results match CLI JSON, including freshness metadata. History returns one page; pass data.next_cursor as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
+            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; inspect account orders and fills using error.details before another write. One cached snapshot cannot prove rejection. Results match CLI JSON. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor.", credentials.owner),
+            None => "Public Pascal reads only. Omitted owners default to the configured account. Results match CLI JSON, including freshness metadata. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
         };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("pascal", env!("CARGO_PKG_VERSION")))

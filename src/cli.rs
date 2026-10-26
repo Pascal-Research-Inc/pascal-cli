@@ -13,6 +13,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use crate::credentials::ConfigureParams;
 use crate::error::CliError;
 use crate::output::OutputFormat;
+use crate::params::history::{
+    BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
+    ResolutionsParams, ResolvedMarketsParams,
+};
 use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -106,6 +110,10 @@ impl Command {
             Self::Account(AccountCommand::Get(p)) => &mut p.owner,
             Self::Account(AccountCommand::Fills(p)) => &mut p.owner,
             Self::Account(AccountCommand::Transfers(p)) => &mut p.owner,
+            Self::Account(AccountCommand::PositionHistory(p)) => &mut p.owner,
+            Self::Account(AccountCommand::Resolutions(p)) => &mut p.owner,
+            Self::Account(AccountCommand::Pnl(p)) => &mut p.owner,
+            Self::Account(AccountCommand::PnlMovers(p)) => &mut p.owner,
             Self::Order(command) => command.owner_mut(),
             Self::Watch(WatchCommand::Account(p)) => &mut p.owner,
             _ => return Ok(()),
@@ -175,7 +183,7 @@ impl OrderCommand {
 }
 
 #[derive(Debug, Subcommand, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum MarketCommand {
     /// List unresolved markets, ranked by 24-hour volume by default
     #[command(after_help = "Examples:
@@ -196,10 +204,18 @@ pub enum MarketCommand {
     Trades(TradesParams),
     /// Get trade candles ending before a timestamp
     Candles(CandleParams),
+    /// Get sparse mark-price OHLC candles for one market
+    MarkPriceCandles(CandleParams),
+    /// Get mark-price candle history for up to 20 markets in one request
+    MarkPriceCandlesBatch(BatchCandlesParams),
+    /// Get recent trades for up to 20 markets in one request
+    TradesBatch(BatchTradesParams),
+    /// List recently resolved markets, including final settlement prices
+    Resolved(ResolvedMarketsParams),
 }
 
 #[derive(Debug, Subcommand, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum AccountCommand {
     /// Get collateral, open orders, positions, and pending transfers
     Get(AccountParams),
@@ -207,6 +223,21 @@ pub enum AccountCommand {
     Fills(FillsParams),
     /// Get one page of deposits, withdrawals, and rewards, newest first
     Transfers(TransfersParams),
+    /// Get one page of closed positions, including full closes, flips, and settlements
+    #[command(
+        visible_alias = "closed-positions",
+        after_help = "Examples:
+  pascal account position-history --limit 20
+  pascal account closed-positions --order-by realized_pnl --sort-order desc"
+    )]
+    #[serde(alias = "closed-positions")]
+    PositionHistory(PositionHistoryParams),
+    /// Get one page of historical position settlements
+    Resolutions(ResolutionsParams),
+    /// Get stored account value, PnL, and reward histories for all timeframes
+    Pnl(OwnerParams),
+    /// Get markets contributing to trading PnL changes over a historical window
+    PnlMovers(PnlMoversParams),
 }
 
 pub fn usage_error(error: &clap::Error) -> CliError {

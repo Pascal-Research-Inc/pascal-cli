@@ -294,6 +294,10 @@ pub struct CandleParams {
     /// Exclusive end timestamp in Unix milliseconds; defaults to the current time.
     #[arg(long)]
     pub end_time_ms: Option<u64>,
+    /// Inclusive range start; when supplied, the API uses this range instead of --limit.
+    #[arg(long)]
+    pub start_time_ms: Option<u64>,
+    /// Maximum candles when no start is supplied.
     #[arg(long, default_value_t = Limit::default())]
     #[serde(default)]
     pub limit: Limit<500>,
@@ -354,3 +358,5 @@ history_params!(TransfersParams {
     /// Account owner; defaults to the configured account.
     pub owner: Option<Owner>,
 });
+
+pub mod history;

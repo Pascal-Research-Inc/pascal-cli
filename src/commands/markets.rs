@@ -4,14 +4,19 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::api::{Client, Fetched, Raw};
 use crate::error::{Category, CliError};
-use crate::models::{Book, Candle, Market, Page, Trade};
+use crate::models::{
+    BatchMarkPriceCandles, BatchTrades, Book, Candle, Items, MarkPriceCandle, Market, Page, Trade,
+};
+use crate::params::history::{
+    BatchCandlesParams, BatchTradesParams, ResolvedMarketsParams, value_name,
+};
 use crate::params::{
-    CandleParams, MarketGetParams, MarketListParams, MarketSearchParams, MarketSort, TradesParams,
+    CandleParams, Interval, MarketGetParams, MarketListParams, MarketSearchParams, MarketSort,
+    TradesParams,
 };
 use crate::response::Success;
 
@@ -20,6 +25,78 @@ pub type GetResult = Success<Raw<Market>>;
 pub type BookResult = Success<Raw<Book>>;
 pub type TradesResult = Success<Raw<Page<Trade>>>;
 pub type CandlesResult = Success<Vec<Raw<Candle>>>;
+pub type MarkPriceCandlesResult = Success<Vec<Raw<MarkPriceCandle>>>;
+pub type BatchCandlesResult = Success<Raw<Items<BatchMarkPriceCandles>>>;
+pub type BatchTradesResult = Success<Raw<Items<BatchTrades>>>;
+
+pub async fn resolved(
+    client: &Client,
+    params: &ResolvedMarketsParams,
+) -> Result<ListResult, CliError> {
+    Ok(Success::fetched(
+        client
+            .query(
+                "/api/v1/markets/resolved",
+                &[
+                    ("lookback", value_name(params.lookback)),
+                    ("order_by", value_name(params.order_by)),
+                    ("limit", u32::from(params.limit).to_string()),
+                ],
+            )
+            .await?,
+    ))
+}
+
+pub async fn mark_price_candles(
+    client: &Client,
+    params: &CandleParams,
+) -> Result<MarkPriceCandlesResult, CliError> {
+    let mut query = candle_range(
+        params.interval,
+        params.end_time_ms,
+        params.start_time_ms,
+        params.limit.to_string(),
+    )?;
+    query.push(("symbol", params.symbol.to_string()));
+    Ok(Success::fetched(
+        client.query("/api/v1/mark-price-candles", &query).await?,
+    ))
+}
+
+pub async fn mark_price_candles_batch(
+    client: &Client,
+    params: &BatchCandlesParams,
+) -> Result<BatchCandlesResult, CliError> {
+    let mut query = candle_range(
+        params.interval,
+        params.end_time_ms,
+        params.start_time_ms,
+        params.limit.to_string(),
+    )?;
+    query.push(("symbols", params.symbols.to_string()));
+    Ok(Success::fetched(
+        client
+            .query("/api/v1/mark-price-candles/batch", &query)
+            .await?,
+    ))
+}
+
+pub async fn trades_batch(
+    client: &Client,
+    params: &BatchTradesParams,
+) -> Result<BatchTradesResult, CliError> {
+    Ok(Success::fetched(
+        client
+            .query(
+                "/api/v1/trades/batch",
+                &[
+                    ("symbols", params.symbols.to_string()),
+                    ("limit", params.limit.to_string()),
+                ],
+            )
+            .await?,
+    ))
+}
 
 pub async fn list(client: &Client, params: &MarketListParams) -> Result<ListResult, CliError> {
     let mut fetched = client.get::<Vec<Raw<Market>>>("/api/v1/markets").await?;
@@ -112,7 +189,25 @@ pub async fn trades(client: &Client, params: &TradesParams) -> Result<TradesResu
 }
 
 pub async fn candles(client: &Client, params: &CandleParams) -> Result<CandlesResult, CliError> {
-    let end = match params.end_time_ms {
+    let mut query = candle_range(
+        params.interval,
+        params.end_time_ms,
+        params.start_time_ms,
+        params.limit.to_string(),
+    )?;
+    query.push(("symbol", params.symbol.to_string()));
+    Ok(Success::fetched(
+        client.query("/api/v1/trade-candles", &query).await?,
+    ))
+}
+
+fn candle_range(
+    interval: Interval,
+    end: Option<u64>,
+    start: Option<u64>,
+    limit: String,
+) -> Result<Vec<(&'static str, String)>, CliError> {
+    let end = match end {
         Some(end) => end,
         None => u64::try_from(
             SystemTime::now()
@@ -122,14 +217,19 @@ pub async fn candles(client: &Client, params: &CandleParams) -> Result<CandlesRe
         )
         .map_err(|e| CliError::new(Category::Internal, "CLOCK", e.to_string()))?,
     };
-    let interval = params.interval.to_possible_value().expect("named interval");
-    let query = [
-        ("symbol", params.symbol.to_string()),
-        ("interval", interval.get_name().into()),
+    if start.is_some_and(|start| start >= end) {
+        return Err(CliError::usage(
+            "--start-time-ms must be before --end-time-ms",
+        ));
+    }
+    let mut query = vec![
+        ("interval", value_name(interval)),
         ("end_time_ms", end.to_string()),
-        ("count_back", params.limit.to_string()),
     ];
-    Ok(Success::fetched(
-        client.query("/api/v1/trade-candles", &query).await?,
-    ))
+    if let Some(start) = start {
+        query.push(("start_time_ms", start.to_string()));
+    } else {
+        query.push(("count_back", limit));
+    }
+    Ok(query)
 }

@@ -41,3 +41,19 @@ account example as a WebSocket snapshot, and the all-trades example for the
 filtered-trades channel, whose documented payload is identical. Additional test
 messages exercise partial updates, reconnects, heartbeats, and additive fields.
 WebSocket protocol tests connect only to local servers.
+
+`history.json` contains the success examples from these public API sections,
+retrieved on 2026-10-26:
+
+| Key | Documentation section |
+| --- | --- |
+| `position_history` | [Closed Position History](https://docs.pascal.trade/llms/api.txt#closed-position-history) |
+| `resolutions` | [Position Resolution History](https://docs.pascal.trade/llms/api.txt#position-resolution-history) |
+| `pnl` | [PnL History](https://docs.pascal.trade/llms/api.txt#pnl-history) |
+| `pnl_movers` | [Market PnL Movers](https://docs.pascal.trade/llms/api.txt#market-pnl-movers) |
+| `resolved` | [Resolved Markets](https://docs.pascal.trade/llms/api.txt#resolved-markets) |
+| `mark_price_candles` | [Mark Price Candles](https://docs.pascal.trade/llms/api.txt#mark-price-candles) |
+| `mark_price_candles_batch` | [Batch Mark Price Candles](https://docs.pascal.trade/llms/api.txt#batch-mark-price-candles) |
+| `trades_batch` | [Batch Trades](https://docs.pascal.trade/llms/api.txt#batch-trades) |
+
+Tests add opaque cursors, additive fields, and large integer strings at runtime.

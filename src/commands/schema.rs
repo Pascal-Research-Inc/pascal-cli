@@ -10,7 +10,11 @@ use super::{IdentityResult, VersionResult, accounts, auth, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
 use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
-use crate::models::{Book, Candle, Trade};
+use crate::models::{Book, Candle, MarkPriceCandle, Trade};
+use crate::params::history::{
+    BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
+    ResolutionsParams, ResolvedMarketsParams,
+};
 use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -119,7 +123,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 25] {
+fn definitions() -> [Definition; 33] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -127,10 +131,39 @@ fn definitions() -> [Definition; 25] {
         Definition::new::<MarketGetParams, markets::BookResult>(&["market", "book"], true),
         Definition::new::<TradesParams, markets::TradesResult>(&["market", "trades"], true),
         Definition::new::<CandleParams, markets::CandlesResult>(&["market", "candles"], true),
+        Definition::new::<CandleParams, markets::MarkPriceCandlesResult>(
+            &["market", "mark-price-candles"],
+            true,
+        ),
+        Definition::new::<BatchCandlesParams, markets::BatchCandlesResult>(
+            &["market", "mark-price-candles-batch"],
+            true,
+        ),
+        Definition::new::<BatchTradesParams, markets::BatchTradesResult>(
+            &["market", "trades-batch"],
+            true,
+        ),
+        Definition::new::<ResolvedMarketsParams, markets::ListResult>(
+            &["market", "resolved"],
+            true,
+        ),
         Definition::new::<AccountParams, accounts::GetResult>(&["account", "get"], true),
         Definition::new::<FillsParams, accounts::FillsResult>(&["account", "fills"], true),
         Definition::new::<TransfersParams, accounts::TransfersResult>(
             &["account", "transfers"],
+            true,
+        ),
+        Definition::new::<PositionHistoryParams, accounts::PositionHistoryResult>(
+            &["account", "position-history"],
+            true,
+        ),
+        Definition::new::<ResolutionsParams, accounts::ResolutionsResult>(
+            &["account", "resolutions"],
+            true,
+        ),
+        Definition::new::<OwnerParams, accounts::PnlResult>(&["account", "pnl"], true),
+        Definition::new::<PnlMoversParams, accounts::PnlMoversResult>(
+            &["account", "pnl-movers"],
             true,
         ),
         Definition::new::<EmptyParams, VersionResult>(&["version"], false),
@@ -163,7 +196,7 @@ fn definitions() -> [Definition; 25] {
         .streaming(),
         Definition::new::<watch::CandleParams, Success<Vec<Candle>>>(&["watch", "candles"], true)
             .streaming(),
-        Definition::new::<watch::CandleParams, Success<Vec<ws::MarkPriceCandle>>>(
+        Definition::new::<watch::CandleParams, Success<Vec<MarkPriceCandle>>>(
             &["watch", "mark-price-candles"],
             true,
         )
@@ -188,7 +221,18 @@ struct EmptyParams {}
 pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
     let mut root = Cli::command();
     root.build();
-    let prefix: Vec<_> = params.command.iter().map(String::as_str).collect();
+    let mut parent = &root;
+    let prefix: Vec<_> = params
+        .command
+        .iter()
+        .map(|name| match parent.find_subcommand(name) {
+            Some(command) => {
+                parent = command;
+                command.get_name()
+            }
+            None => name.as_str(),
+        })
+        .collect();
     let mut commands = Vec::new();
     for def in definitions() {
         if !def.path.starts_with(&prefix) {
