@@ -28,7 +28,7 @@ pub struct Preview {
     /// Always true; this operation has not been signed or submitted.
     #[schemars(extend("const" = true))]
     dry_run: bool,
-    /// Normalized order inputs, including the explicitly supplied owner.
+    /// Normalized order inputs, including the resolved owner.
     #[schemars(with = "OrderCommand")]
     pub operation: Value,
 }

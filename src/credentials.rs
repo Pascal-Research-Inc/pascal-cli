@@ -31,6 +31,19 @@ struct Config {
     key_file: PathBuf,
 }
 
+impl Config {
+    fn load(path: &Path) -> Result<Self, CliError> {
+        let bytes = fs::read(path)
+            .map_err(|_| invalid("cannot read configuration; run `pascal auth configure`"))?;
+        serde_json::from_slice(&bytes).map_err(|_| invalid("invalid configuration file"))
+    }
+}
+
+/// Read the default public account without opening its trading-key file.
+pub fn configured_owner(path: Option<&Path>) -> Result<Owner, CliError> {
+    Ok(Config::load(&config_path(path)?)?.owner)
+}
+
 /// Public identity derived from the configured key; contains no private key bytes.
 #[derive(Serialize, JsonSchema)]
 pub struct Identity {
@@ -67,10 +80,7 @@ impl Credentials {
     }
 
     pub fn load(path: &Path) -> Result<Self, CliError> {
-        let bytes = fs::read(path)
-            .map_err(|_| invalid("cannot read configuration; run `pascal auth configure`"))?;
-        let config: Config =
-            serde_json::from_slice(&bytes).map_err(|_| invalid("invalid configuration file"))?;
+        let config = Config::load(path)?;
         Self::read_key(config.owner, &config.key_file)
     }
 

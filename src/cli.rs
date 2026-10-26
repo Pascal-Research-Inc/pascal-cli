@@ -16,7 +16,7 @@ use crate::output::OutputFormat;
 use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
-    MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
+    MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::watch::params::WatchCommand;
 
@@ -96,6 +96,27 @@ pub enum Command {
     Schema(SchemaParams),
 }
 
+impl Command {
+    /// Resolve account selection once, loading a default only when it is needed.
+    pub fn resolve_owner(
+        &mut self,
+        default: impl FnOnce() -> Result<Owner, CliError>,
+    ) -> Result<(), CliError> {
+        let owner = match self {
+            Self::Account(AccountCommand::Get(p)) => &mut p.owner,
+            Self::Account(AccountCommand::Fills(p)) => &mut p.owner,
+            Self::Account(AccountCommand::Transfers(p)) => &mut p.owner,
+            Self::Order(command) => command.owner_mut(),
+            Self::Watch(WatchCommand::Account(p)) => &mut p.owner,
+            _ => return Ok(()),
+        };
+        if owner.is_none() {
+            *owner = Some(default()?);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Subcommand, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthCommand {
@@ -128,11 +149,19 @@ pub enum OrderCommand {
 }
 
 impl OrderCommand {
-    pub fn owner(&self) -> &crate::params::Owner {
+    pub fn owner(&self) -> Option<&Owner> {
         match self {
-            Self::Place(p) => &p.owner,
-            Self::Cancel(p) => &p.owner,
-            Self::CancelAll(p) => &p.owner,
+            Self::Place(p) => p.owner.as_ref(),
+            Self::Cancel(p) => p.owner.as_ref(),
+            Self::CancelAll(p) => p.owner.as_ref(),
+        }
+    }
+
+    pub fn owner_mut(&mut self) -> &mut Option<Owner> {
+        match self {
+            Self::Place(p) => &mut p.owner,
+            Self::Cancel(p) => &mut p.owner,
+            Self::CancelAll(p) => &mut p.owner,
         }
     }
 

@@ -33,7 +33,10 @@ pub fn permit(
     timestamp: u64,
 ) -> Result<Vec<u8>, CliError> {
     command.validate()?;
-    if command.owner().as_str() != credentials.owner.as_str() {
+    if command
+        .owner()
+        .is_some_and(|owner| owner.as_str() != credentials.owner.as_str())
+    {
         return Err(CliError::usage(
             "requested owner does not match the configured owner",
         ));

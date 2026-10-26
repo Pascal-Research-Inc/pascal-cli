@@ -11,7 +11,7 @@ fn published_permits_and_signatures_match_exactly() {
         serde_json::from_str(include_str!("fixtures/signing.json")).expect("vectors");
     let credentials =
         Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
-    for (sample, command) in [
+    for (sample, operation) in [
         ("place", "place"),
         ("cancel", "cancel"),
         ("cancel_all", "cancel-all"),
@@ -21,7 +21,7 @@ fn published_permits_and_signatures_match_exactly() {
         input.as_object_mut().expect("object").remove("auth");
         input["owner"] = json!(OWNER);
         let command: OrderCommand =
-            serde_json::from_value(json!({(command):input})).expect("parameters");
+            serde_json::from_value(json!({(operation):input})).expect("parameters");
         let bytes = signing::permit(&credentials, &command, 1731536000000).expect("permit");
         let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(hex, fixture["vector"]["message_hex"], "{sample}");
@@ -36,6 +36,15 @@ fn published_permits_and_signatures_match_exactly() {
         );
         assert!(signed.reference.get("auth").is_none());
         assert!(signed.reference["parameters"].get("auth").is_none());
+        input.as_object_mut().expect("parameters").remove("owner");
+        let defaulted: OrderCommand =
+            serde_json::from_value(json!({(operation):input})).expect("optional owner");
+        assert_eq!(
+            signing::sign(&credentials, &defaulted, 1731536000000)
+                .expect("default owner")
+                .body,
+            signed.body
+        );
     }
 }
 

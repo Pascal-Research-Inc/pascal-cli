@@ -7,7 +7,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::params::{Interval, Owner, Symbol};
+use crate::error::CliError;
+use crate::params::{Interval, Owner, Symbol, require_owner};
 
 #[derive(Debug, Default, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -51,8 +52,8 @@ pub struct CandleParams {
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccountParams {
-    /// Account owner's wallet public key; no credentials are required.
-    pub owner: Owner,
+    /// Account owner; defaults to the configured account.
+    pub owner: Option<Owner>,
     /// Omit orders from the snapshot and subsequent order updates.
     #[arg(long)]
     #[serde(default)]
@@ -93,8 +94,8 @@ impl WatchCommand {
         }
     }
 
-    pub fn subscription(&self) -> Value {
-        match self {
+    pub fn subscription(&self) -> Result<Value, CliError> {
+        Ok(match self {
             Self::Book(p) => json!({"channel":"book", "symbol":p.symbol}),
             Self::Trades(p) => json!({"channel":"trades", "symbol":p.symbol}),
             Self::AllTrades(_) => json!({"channel":"all_trades"}),
@@ -106,9 +107,9 @@ impl WatchCommand {
                 json!({"channel":"mark_price_candles", "symbol":p.symbol, "interval":p.interval})
             }
             Self::Account(p) => {
-                json!({"channel":"account", "owner":p.owner, "exclude_orders":p.exclude_orders})
+                json!({"channel":"account", "owner":require_owner(p.owner.as_ref())?, "exclude_orders":p.exclude_orders})
             }
             Self::Markets(_) => json!({"channel":"market_update"}),
-        }
+        })
     }
 }

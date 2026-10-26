@@ -101,9 +101,10 @@ pub enum TimeInForce {
 pub struct PlaceParams {
     /// Market to trade.
     pub symbol: Symbol,
-    /// Account owner; must match the configured owner.
+    /// Account owner; defaults to the configured owner and must match it.
     #[arg(long)]
-    pub owner: Owner,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
     /// Order side: bid buys, ask sells.
     #[arg(long, value_enum)]
     pub side: Side,
@@ -191,9 +192,10 @@ impl PlaceParams {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("oneOf" = [{"required":["client_order_id"],"properties":{"client_order_id":{"type":"string"},"order_id":{"type":"null"}}},{"required":["order_id"],"properties":{"order_id":{"type":"string"},"client_order_id":{"type":"null"}}}]))]
 pub struct CancelParams {
-    /// Account owner; must match the configured owner.
+    /// Account owner; defaults to the configured owner and must match it.
     #[arg(long)]
-    pub owner: Owner,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
     /// Client-assigned order ID; use exactly one ID option.
     #[arg(
         long,
@@ -228,7 +230,8 @@ impl CancelParams {
 pub struct CancelAllParams {
     /// Cancel the owner's resting orders in this one market, across all trading keys.
     pub symbol: Symbol,
-    /// Account owner; must match the configured owner.
+    /// Account owner; defaults to the configured owner and must match it.
     #[arg(long)]
-    pub owner: Owner,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
 }

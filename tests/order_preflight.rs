@@ -12,16 +12,13 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
     fs::create_dir(&dir).expect("directory");
     let key = dir.join("trading-key");
     let config = dir.join("config.json");
-    let order = |owner: &str| {
-        let output = Command::new(env!("CARGO_BIN_EXE_pascal"))
-            .args([
-                "order",
-                "cancel",
-                "--owner",
-                owner,
-                "--client-order-id",
-                "42",
-            ])
+    let order = |owner: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pascal"));
+        command.args(["order", "cancel", "--client-order-id", "42"]);
+        if let Some(owner) = owner {
+            command.args(["--owner", owner]);
+        }
+        let output = command
             .args(["--config", config.to_str().expect("path"), "-o", "json"])
             .output()
             .expect("CLI");
@@ -29,18 +26,18 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
         serde_json::from_slice::<Value>(&output.stdout).expect("JSON error")["error"].clone()
     };
     // No config, then a missing key: neither should reach confirmation.
-    assert_eq!(order(OWNER)["code"], "CREDENTIALS");
+    assert_eq!(order(Some(OWNER))["code"], "CREDENTIALS");
     fs::write(&config, json!({"owner":OWNER,"key_file":key}).to_string()).expect("config");
-    assert_eq!(order(OWNER)["code"], "CREDENTIALS");
+    assert_eq!(order(None)["code"], "CREDENTIALS");
     fs::write(&key, serde_json::to_vec(&vec![8u8; 32]).expect("seed")).expect("key");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).expect("permissions");
-        assert_eq!(order(OWNER)["code"], "CREDENTIALS");
+        assert_eq!(order(None)["code"], "CREDENTIALS");
         fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("permissions");
     }
-    let wrong_owner = order("11111111111111111111111111111111");
+    let wrong_owner = order(Some("11111111111111111111111111111111"));
     assert_eq!(wrong_owner["code"], "USAGE");
     assert!(
         wrong_owner["message"]
@@ -48,7 +45,12 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
             .expect("message")
             .contains("owner does not match")
     );
-    let ready = order(OWNER);
+    let ready = order(None);
+    assert_eq!(
+        ready,
+        order(Some(OWNER)),
+        "default and explicit owner use the same preflight"
+    );
     assert_eq!(ready["code"], "USAGE");
     assert!(
         ready["message"]
@@ -61,7 +63,7 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
         serde_json::to_vec(&vec![7u8; 32]).expect("wallet seed"),
     )
     .expect("key");
-    let wallet = order(OWNER);
+    let wallet = order(None);
     assert_eq!(wallet["code"], "CREDENTIALS");
     assert!(
         wallet["message"]
@@ -78,7 +80,7 @@ async fn order_dispatch_uses_supplied_credentials_without_reloading_configuratio
     use pascal_cli::{cli::Cli, commands, credentials::Credentials};
     let credentials =
         Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
-    let cli = Cli::try_parse_from([
+    let mut cli = Cli::try_parse_from([
         "pascal",
         "order",
         "cancel",
@@ -91,7 +93,7 @@ async fn order_dispatch_uses_supplied_credentials_without_reloading_configuratio
     ])
     .expect("order");
     // The owner mismatch stops execution locally; no write can be submitted.
-    let error = match commands::run(&cli, Some(&credentials)).await {
+    let error = match commands::run(&mut cli, Some(&credentials)).await {
         Err(error) => error,
         Ok(_) => panic!("expected owner mismatch"),
     };

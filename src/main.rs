@@ -15,7 +15,7 @@ use pascal_cli::output::{self, OutputFormat};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
-    let cli = match Cli::try_parse_from(&args) {
+    let mut cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(error) => {
             if matches!(
@@ -51,6 +51,13 @@ async fn main() -> ExitCode {
             Err(error) => report(&error, OutputFormat::Table),
         };
     }
+    if matches!(cli.command, cli::Command::Watch(_))
+        && let Err(error) = cli
+            .command
+            .resolve_owner(|| credentials::configured_owner(cli.global.config.as_deref()))
+    {
+        return report(&error, format);
+    }
     if let cli::Command::Watch(command) = &cli.command {
         return match pascal_cli::watch::run(
             command,
@@ -64,18 +71,18 @@ async fn main() -> ExitCode {
             Err(pascal_cli::watch::Error::Api(error)) => report(&error, format),
         };
     }
-    let credentials = match prepare_order(&cli) {
+    let credentials = match prepare_order(&mut cli) {
         Ok(credentials) => credentials,
         Err(error) => return report(&error, format),
     };
-    match commands::run(&cli, credentials.as_ref()).await {
+    match commands::run(&mut cli, credentials.as_ref()).await {
         Ok(result) => finish(output::print_success(&result, format), format),
         Err(error) => report(&error, format),
     }
 }
 
-fn prepare_order(cli: &Cli) -> Result<Option<Credentials>, CliError> {
-    let cli::Command::Order(command) = &cli.command else {
+fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
+    let cli::Command::Order(command) = &mut cli.command else {
         return Ok(None);
     };
     if cli.global.dry_run {
@@ -83,11 +90,17 @@ fn prepare_order(cli: &Cli) -> Result<Option<Credentials>, CliError> {
     }
     command.validate()?;
     let credentials = Credentials::load(&credentials::config_path(cli.global.config.as_deref())?)?;
-    if command.owner().as_str() != credentials.owner.as_str() {
+    if command
+        .owner()
+        .is_some_and(|owner| owner.as_str() != credentials.owner.as_str())
+    {
         return Err(CliError::usage(
             "requested owner does not match the configured owner",
         ));
     }
+    command
+        .owner_mut()
+        .get_or_insert_with(|| credentials.owner.clone());
     authorize(command, &credentials.identity(), cli.global.yes)?;
     Ok(Some(credentials))
 }

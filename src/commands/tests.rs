@@ -16,9 +16,9 @@ use crate::error::CliError;
 const MARKETS: &str = include_str!("../../tests/fixtures/markets.json");
 
 async fn run(server: &MockServer, args: &[&str]) -> Result<Value, CliError> {
-    let cli = Cli::try_parse_from(["pascal", "market"].into_iter().chain(args.iter().copied()))
+    let mut cli = Cli::try_parse_from(["pascal", "market"].into_iter().chain(args.iter().copied()))
         .expect("parse command");
-    let success = super::run_at(&cli, &server.uri(), None).await?;
+    let success = super::run_at(&mut cli, &server.uri(), None).await?;
     Ok(serde_json::to_value(success).expect("serialize response"))
 }
 
@@ -31,6 +31,61 @@ async fn serve(method_name: &str, endpoint: &str, status: u16, body: &str) -> Mo
         .mount(&server)
         .await;
     server
+}
+
+#[tokio::test]
+async fn account_reads_default_to_config_and_explicit_owners_bypass_it() {
+    let owner = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
+    let other = "11111111111111111111111111111111";
+    let dir = std::env::temp_dir().join(format!("pascal-read-defaults-{}", std::process::id()));
+    std::fs::create_dir(&dir).expect("directory");
+    let config = dir.join("config.json");
+    std::fs::write(
+        &config,
+        json!({"owner":owner,"key_file":dir.join("missing-key")}).to_string(),
+    )
+    .expect("config");
+    let fixtures: Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/reads.json")).expect("examples");
+    let server = MockServer::start().await;
+    for (operation, suffix, sample) in [
+        ("get", "", "account"),
+        ("fills", "/fills", "fills"),
+        ("transfers", "/transfers", "transfers"),
+    ] {
+        for target in [owner, other] {
+            Mock::given(method("GET"))
+                .and(path(format!("/api/v1/accounts/{target}{suffix}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&fixtures[sample]))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let mut cli = Cli::try_parse_from([
+            "pascal",
+            "account",
+            operation,
+            "--config",
+            config.to_str().expect("path"),
+        ])
+        .expect("default owner");
+        super::run_at(&mut cli, &server.uri(), None)
+            .await
+            .expect("read without key file");
+        let mut cli = Cli::try_parse_from([
+            "pascal",
+            "account",
+            operation,
+            other,
+            "--config",
+            "/nonexistent/unused-config.json",
+        ])
+        .expect("explicit owner");
+        super::run_at(&mut cli, &server.uri(), None)
+            .await
+            .expect("explicit public read without config");
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
 #[tokio::test]
@@ -278,8 +333,8 @@ async fn rendering_preserves_json_and_sanitizes_only_the_human_view() {
     payload["data"][1]["display_attributes"]["future_nested"] = json!({"new": [true, null]});
     payload["data"][1]["best_ask"] = Value::Null;
     let server = serve("GET", "/api/v1/markets", 200, &payload.to_string()).await;
-    let cli = Cli::try_parse_from(["pascal", "market", "list", "--limit", "1"]).expect("parse");
-    let result = super::run_at(&cli, &server.uri(), None)
+    let mut cli = Cli::try_parse_from(["pascal", "market", "list", "--limit", "1"]).expect("parse");
+    let result = super::run_at(&mut cli, &server.uri(), None)
         .await
         .expect("result");
     let mut json_bytes = Vec::new();
@@ -310,8 +365,8 @@ async fn empty_market_list_is_a_success_in_both_formats() {
         r#"{"status":"success","data":[]}"#,
     )
     .await;
-    let cli = Cli::try_parse_from(["pascal", "market", "list"]).expect("parse");
-    let result = super::run_at(&cli, &server.uri(), None)
+    let mut cli = Cli::try_parse_from(["pascal", "market", "list"]).expect("parse");
+    let result = super::run_at(&mut cli, &server.uri(), None)
         .await
         .expect("empty result");
     let value = serde_json::to_value(&result).expect("serialize");

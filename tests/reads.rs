@@ -183,9 +183,10 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             .mount(&server)
             .await;
         let client = || Client::new(&server.uri(), Duration::from_secs(2)).expect("client");
-        let cli = Cli::try_parse_from(std::iter::once("pascal").chain(case.args.iter().copied()))
-            .expect("CLI input");
-        let result = commands::execute(&client(), &cli.command, None)
+        let mut cli =
+            Cli::try_parse_from(std::iter::once("pascal").chain(case.args.iter().copied()))
+                .expect("CLI input");
+        let result = commands::execute(&client(), &mut cli.command, None)
             .await
             .expect("CLI read");
         let value = serde_json::to_value(&result).expect("JSON");

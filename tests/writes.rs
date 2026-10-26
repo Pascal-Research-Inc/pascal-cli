@@ -51,8 +51,6 @@ async fn cli_and_enabled_mcp_share_signed_requests_results_and_schemas() {
             vec![
                 "place",
                 SYMBOL,
-                "--owner",
-                OWNER,
                 "--side",
                 "bid",
                 "--price",
@@ -67,13 +65,13 @@ async fn cli_and_enabled_mcp_share_signed_requests_results_and_schemas() {
             "cancel",
             "cancel",
             "/api/v1/cancels",
-            vec!["cancel", "--owner", OWNER, "--client-order-id", "42"],
+            vec!["cancel", "--client-order-id", "42"],
         ),
         (
             "cancel_all",
             "cancel-all",
             "/api/v1/mass-cancels",
-            vec!["cancel-all", SYMBOL, "--owner", OWNER],
+            vec!["cancel-all", SYMBOL],
         ),
     ] {
         let server = MockServer::start().await;
@@ -86,11 +84,12 @@ async fn cli_and_enabled_mcp_share_signed_requests_results_and_schemas() {
             .expect(2)
             .mount(&server)
             .await;
-        let cli = Cli::try_parse_from(["pascal", "order"].into_iter().chain(args)).expect("CLI");
+        let mut cli =
+            Cli::try_parse_from(["pascal", "order"].into_iter().chain(args)).expect("CLI");
         let credentials = credentials();
         let result = commands::execute(
             &client(&server, Duration::from_secs(1)),
-            &cli.command,
+            &mut cli.command,
             Some(&credentials),
         )
         .await
@@ -107,10 +106,9 @@ async fn cli_and_enabled_mcp_share_signed_requests_results_and_schemas() {
         assert!(!human.is_empty());
         let mut input = vectors[sample]["request"].clone();
         input.as_object_mut().expect("object").remove("auth");
-        input["owner"] = json!(OWNER);
         // Use the same initial limit order for both callers.
         if sample == "place" {
-            input = json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.55","size":"10","client_order_id":"42"});
+            input = json!({"symbol":SYMBOL,"side":"BID","price":"0.55","size":"10","client_order_id":"42"});
         }
         input["acknowledged"] = json!(true);
         let name = format!("pascal_order_{}", command_name.replace('-', "_"));
@@ -270,10 +268,10 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
             .expect(1)
             .mount(&server)
             .await;
-        let command = Command::Order(place());
+        let mut command = Command::Order(place());
         let error = match commands::execute(
             &client(&server, Duration::from_secs(1)),
-            &command,
+            &mut command,
             Some(&credentials()),
         )
         .await
@@ -300,7 +298,7 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
         .await;
     let error = match commands::execute(
         &client(&server, Duration::from_millis(30)),
-        &Command::Order(place()),
+        &mut Command::Order(place()),
         Some(&credentials()),
     )
     .await
@@ -428,12 +426,12 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
     let credentials = credentials();
     commands::execute(
         &client,
-        &Command::Auth(pascal_cli::cli::AuthCommand::Check),
+        &mut Command::Auth(pascal_cli::cli::AuthCommand::Check),
         Some(&credentials),
     )
     .await
     .expect("registered key");
-    let cli = Cli::try_parse_from([
+    let mut cli = Cli::try_parse_from([
         "pascal",
         "order",
         "place",
@@ -454,30 +452,32 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         "/nonexistent/preview.json",
     ])
     .expect("order");
-    let preview = commands::run(&cli, None).await.expect("offline preview");
+    let preview = commands::run(&mut cli, None)
+        .await
+        .expect("offline preview");
     assert_eq!(
         serde_json::to_value(preview).expect("JSON")["data"]["dry_run"],
         true
     );
     assert_eq!(server.received_requests().await.expect("requests").len(), 1);
-    commands::execute(&client, &cli.command, Some(&credentials))
+    commands::execute(&client, &mut cli.command, Some(&credentials))
         .await
         .expect("place");
-    let account = Cli::try_parse_from(["pascal", "account", "get", OWNER, "--symbol", SYMBOL])
+    let mut account = Cli::try_parse_from(["pascal", "account", "get", OWNER, "--symbol", SYMBOL])
         .expect("account");
-    let open = commands::execute(&client, &account.command, None)
+    let open = commands::execute(&client, &mut account.command, None)
         .await
         .expect("inspect");
     assert_eq!(
         serde_json::to_value(open).expect("JSON")["data"]["orders"][0]["client_order_id"],
         "42"
     );
-    let fills = Cli::try_parse_from(["pascal", "account", "fills", OWNER, "--symbol", SYMBOL])
+    let mut fills = Cli::try_parse_from(["pascal", "account", "fills", OWNER, "--symbol", SYMBOL])
         .expect("fills");
-    commands::execute(&client, &fills.command, None)
+    commands::execute(&client, &mut fills.command, None)
         .await
         .expect("inspect fills");
-    let cancel = Cli::try_parse_from([
+    let mut cancel = Cli::try_parse_from([
         "pascal",
         "order",
         "cancel",
@@ -487,10 +487,10 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         "42",
     ])
     .expect("cancel");
-    commands::execute(&client, &cancel.command, Some(&credentials))
+    commands::execute(&client, &mut cancel.command, Some(&credentials))
         .await
         .expect("cancel");
-    let closed = commands::execute(&client, &account.command, None)
+    let closed = commands::execute(&client, &mut account.command, None)
         .await
         .expect("inspect after cancel");
     assert_eq!(

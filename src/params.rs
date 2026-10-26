@@ -8,6 +8,12 @@ use clap::{Args, ValueEnum};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::error::CliError;
+
+pub fn require_owner(owner: Option<&Owner>) -> Result<&Owner, CliError> {
+    owner.ok_or_else(|| CliError::usage("specify an owner or run `pascal auth configure`"))
+}
+
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketListParams {
@@ -296,7 +302,8 @@ pub struct CandleParams {
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AccountParams {
-    pub owner: Owner,
+    /// Account owner; defaults to the configured account.
+    pub owner: Option<Owner>,
     /// Filter orders and positions to one market.
     #[arg(long)]
     pub symbol: Option<Symbol>,
@@ -338,5 +345,12 @@ macro_rules! history_params {
 }
 
 history_params!(TradesParams { pub symbol: Symbol, });
-history_params!(FillsParams { pub owner: Owner, #[arg(long)] pub symbol: Option<Symbol>, });
-history_params!(TransfersParams { pub owner: Owner, });
+history_params!(FillsParams {
+    /// Account owner; defaults to the configured account.
+    pub owner: Option<Owner>,
+    #[arg(long)] pub symbol: Option<Symbol>,
+});
+history_params!(TransfersParams {
+    /// Account owner; defaults to the configured account.
+    pub owner: Option<Owner>,
+});

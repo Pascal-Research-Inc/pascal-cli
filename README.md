@@ -80,8 +80,9 @@ applies `--limit` (default 20).
 `market get <SYMBOL>` returns one market, including resolved markets. Symbols are
 case-insensitive and must use `EVENT.MARKET` format.
 
-`OWNER` is the account owner's base58 Solana public key. Account reads always
-require an explicit owner. `account get` shows collateral, open orders, positions,
+`OWNER` is the account owner's base58 Solana public key. Account reads and
+`watch account` default to the account set by `auth configure`; pass an owner to
+read another public account. `account get` shows collateral, open orders, positions,
 and pending transfers; `--symbol` filters orders and positions, and
 `--exclude-orders` omits orders.
 
@@ -119,7 +120,7 @@ pascal watch all-trades
 pascal watch filtered-trades
 pascal watch candles EXAMPLE.ALICE --interval 1m
 pascal watch mark-price-candles EXAMPLE.ALICE --interval 1m
-pascal watch account OWNER
+pascal watch account
 pascal watch markets
 ```
 
@@ -169,14 +170,14 @@ keys return `TRADING_KEY_INACTIVE`; expired records return `TRADING_KEY_EXPIRED`
 This is an explicit check, separate from order submission; authorization can
 change afterward. Keep the system clock synchronized.
 
-Each order command requires the owner explicitly and checks it against the
-configuration. These commands submit to production:
+Order commands use the configured owner; an optional `--owner` must match it.
+These commands submit to production:
 
 ```sh
-pascal order place EXAMPLE.ALICE --owner OWNER --side bid --price 0.55 --size 10 --client-order-id 1001
-pascal order cancel --owner OWNER --client-order-id 1001
-pascal order cancel --owner OWNER --order-id 987654321
-pascal order cancel-all EXAMPLE.ALICE --owner OWNER
+pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 10 --client-order-id 1001
+pascal order cancel --client-order-id 1001
+pascal order cancel --order-id 987654321
+pascal order cancel-all EXAMPLE.ALICE
 ```
 
 Order inputs, local credentials, and the owner match are checked before
@@ -189,11 +190,12 @@ the owner's open orders. Prices use exact decimal strings, never floating point.
 Add `--dry-run` to any of the three order commands for an unsigned local preview:
 
 ```sh
-pascal order place EXAMPLE.ALICE --owner OWNER --side bid --price 0.55 --size 1 --client-order-id 1001 --dry-run
+pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 1 --client-order-id 1001 --dry-run
 ```
 
-A preview validates and normalizes the supplied inputs. It needs no configuration
-or key file, makes no HTTP requests, and requires no confirmation or `--yes`.
+A preview validates and normalizes the inputs, using the configured owner unless
+`--owner` is supplied. It never loads the key, makes HTTP requests, or requires
+confirmation. With an explicit owner, no configuration is needed.
 It returns `data.dry_run: true` and the operation with its normalized parameters.
 It does not verify account authorization, balances, tick rules, or exchange
 acceptance. Use `auth check` separately to inspect the configured key. `--dry-run`
@@ -379,9 +381,10 @@ pascal mcp --enable-trading --config /path/to/config.json
 This adds `pascal_order_place`, `pascal_order_cancel`, and
 `pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
 to submit these order operations with that configuration's trading key. The
-server reports the configured public owner in its instructions; every write must
-name that same owner. Trading tools are marked as mutating and require no terminal
-confirmation. Every order call must include `"acknowledged": true`, the MCP
+server reports the configured public owner in its instructions. Omitted owners
+default to that account; an explicit order owner must match it. Trading tools are
+marked as mutating and require no terminal confirmation. Every order call must
+include `"acknowledged": true`, the MCP
 equivalent of CLI `--yes`. Missing, false, or non-boolean acknowledgements fail
 before signing or sending. Key material and configuration operations are not
 exposed as tools.

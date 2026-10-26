@@ -109,8 +109,8 @@ async fn session(
     count: &mut u64,
     emit: &mut impl FnMut(&StreamEvent) -> io::Result<()>,
 ) -> Result<(), Error> {
+    let subscription = command.subscription()?;
     let (mut socket, _) = bounded(wait, connect_async(url)).await?;
-    let subscription = command.subscription();
     send(
         &mut socket,
         json!({"type":"subscribe", "channels":[subscription]}),

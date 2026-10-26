@@ -18,6 +18,7 @@ use crate::api::{Client, READ_URL};
 use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
+use crate::params::require_owner;
 use crate::response::{SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
@@ -52,16 +53,23 @@ pub enum CommandResult {
     OrderPreview(Success<orders::Preview>),
 }
 
-pub async fn run(cli: &Cli, credentials: Option<&Credentials>) -> Result<CommandResult, CliError> {
+pub async fn run(
+    cli: &mut Cli,
+    credentials: Option<&Credentials>,
+) -> Result<CommandResult, CliError> {
     run_at(cli, READ_URL, credentials).await
 }
 
 // Test endpoints are injected here; the public CLI always uses production.
 async fn run_at(
-    cli: &Cli,
+    cli: &mut Cli,
     read_url: &str,
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
+    cli.command.resolve_owner(|| match credentials {
+        Some(credentials) => Ok(credentials.owner.clone()),
+        None => credentials::configured_owner(cli.global.config.as_deref()),
+    })?;
     if cli.global.dry_run {
         let Command::Order(command) = &cli.command else {
             return Err(CliError::usage(
@@ -85,25 +93,32 @@ async fn run_at(
                 AuthCommand::Configure(params) => credentials::configure(params, &path)?,
                 AuthCommand::Status => Credentials::load(&path)?.identity(),
                 AuthCommand::Check => {
-                    return execute(&client()?, &cli.command, Some(&Credentials::load(&path)?))
-                        .await;
+                    return execute(
+                        &client()?,
+                        &mut cli.command,
+                        Some(&Credentials::load(&path)?),
+                    )
+                    .await;
                 }
             };
             Ok(CommandResult::Identity(Success::new(identity)))
         }
-        Command::Order(_) => execute(&client()?, &cli.command, credentials).await,
+        Command::Order(_) => execute(&client()?, &mut cli.command, credentials).await,
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
         Command::Watch(_) => Err(CliError::usage("watch is a streaming service")),
-        Command::Market(_) | Command::Account(_) => execute(&client()?, &cli.command, None).await,
+        Command::Market(_) | Command::Account(_) => {
+            execute(&client()?, &mut cli.command, None).await
+        }
     }
 }
 
 /// The CLI and MCP both dispatch through these same typed operations.
 pub async fn execute(
     client: &Client,
-    command: &Command,
+    command: &mut Command,
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
+    command.resolve_owner(|| require_owner(credentials.map(|c| &c.owner)).cloned())?;
     match command {
         Command::Market(command) => match command {
             MarketCommand::List(p) => markets::list(client, p)

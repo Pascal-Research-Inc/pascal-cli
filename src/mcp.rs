@@ -1,6 +1,10 @@
 //! Stdio adapter using the same catalog, parameter decoding, and operations as the CLI.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
@@ -22,6 +26,7 @@ pub struct Server {
     client: Client,
     tools: Vec<(Tool, String)>,
     credentials: Option<Credentials>,
+    config: Option<PathBuf>,
 }
 
 impl Server {
@@ -32,6 +37,11 @@ impl Server {
     /// Enable the three order tools; each call still requires acknowledgement.
     pub fn with_trading(client: Client, credentials: Credentials) -> Self {
         Self::build(client, Some(credentials))
+    }
+
+    pub fn with_config(mut self, config: Option<&Path>) -> Self {
+        self.config = config.map(Path::to_path_buf);
+        self
     }
 
     fn build(client: Client, credentials: Option<Credentials>) -> Self {
@@ -52,7 +62,11 @@ impl Server {
                 if is_order_write(&c.command) {
                     input["properties"]["acknowledged"] = json!({"type":"boolean", "const":true,
                         "description":"Set true to acknowledge submitting this order operation."});
-                    input["required"]
+                    input
+                        .as_object_mut()
+                        .expect("input schema")
+                        .entry("required")
+                        .or_insert_with(|| json!([]))
                         .as_array_mut()
                         .expect("required order inputs")
                         .push(json!("acknowledged"));
@@ -74,6 +88,7 @@ impl Server {
             client,
             tools,
             credentials,
+            config: None,
         }
     }
 
@@ -98,8 +113,17 @@ impl Server {
                 .rev()
                 .fold(Value::Object(arguments), |args, key| json!({(key): args}));
             match serde_json::from_value::<Command>(input) {
-                Ok(command) => {
-                    commands::execute(&self.client, &command, self.credentials.as_ref()).await
+                Ok(mut command) => {
+                    match command.resolve_owner(|| match &self.credentials {
+                        Some(credentials) => Ok(credentials.owner.clone()),
+                        None => credentials::configured_owner(self.config.as_deref()),
+                    }) {
+                        Ok(()) => {
+                            commands::execute(&self.client, &mut command, self.credentials.as_ref())
+                                .await
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
                 Err(error) => Err(CliError::usage(error.to_string())),
             }
@@ -121,8 +145,8 @@ fn is_order_write(command: &str) -> bool {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         let instructions = match &self.credentials {
-            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Supply that owner explicitly and include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; inspect account orders and fills using error.details before another write. One cached snapshot cannot prove rejection. Results match CLI JSON. History returns one page; pass data.next_cursor as before_cursor.", credentials.owner),
-            None => "Public Pascal reads only. Results match CLI JSON, including freshness metadata. History returns one page; pass data.next_cursor as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
+            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; inspect account orders and fills using error.details before another write. One cached snapshot cannot prove rejection. Results match CLI JSON. History returns one page; pass data.next_cursor as before_cursor.", credentials.owner),
+            None => "Public Pascal reads only. Omitted owners default to the configured account. Results match CLI JSON, including freshness metadata. History returns one page; pass data.next_cursor as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
         };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("pascal", env!("CARGO_PKG_VERSION")))
@@ -176,7 +200,8 @@ pub async fn run(
         )
     } else {
         Server::new(client)
-    };
+    }
+    .with_config(config);
     let service = server
         .serve(rmcp::transport::stdio())
         .await

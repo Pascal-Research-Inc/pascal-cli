@@ -364,7 +364,7 @@ pub struct Candle {
     pub taker_sell_count: String,
 }
 
-/// Public account snapshot; all reads name an explicit owner.
+/// Public account snapshot for the selected owner.
 #[derive(Deserialize, JsonSchema)]
 pub struct Account {
     /// Whether the owner has ever had a deposit credited.
