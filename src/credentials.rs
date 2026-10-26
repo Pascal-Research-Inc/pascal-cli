@@ -10,6 +10,7 @@ use clap::Args;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -146,26 +147,40 @@ pub fn configure(params: &ConfigureParams, path: &Path) -> Result<Identity, CliE
     });
     let bytes = parse_key(&secret)?;
     let credentials = Credentials::from_bytes(params.owner.clone(), &bytes)?;
+    // Older configurations may still share this filename.
+    if path.ends_with("trading-key") {
+        return Err(invalid("configuration file cannot be named trading-key"));
+    }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|_| invalid("cannot create configuration directory"))?;
-    let key_file = fs::canonicalize(parent)
-        .map_err(|_| invalid("cannot open configuration directory"))?
-        .join("trading-key");
-    if path.file_name() == key_file.file_name() {
-        return Err(invalid("configuration file cannot be named trading-key"));
-    }
-    write_private(&key_file, bs58::encode(&*bytes).into_string().as_bytes())?;
+    let parent =
+        fs::canonicalize(parent).map_err(|_| invalid("cannot open configuration directory"))?;
+    let path = parent.join(
+        path.file_name()
+            .ok_or_else(|| invalid("invalid configuration path"))?,
+    );
+    let encoded = Zeroizing::new(bs58::encode(&*bytes).into_string());
+    let key = stage_private(&path, ".trading-key-", encoded.as_bytes())?;
     let config = Config {
         owner: params.owner.clone(),
-        key_file,
+        key_file: key.path().to_owned(),
     };
-    write_private(
-        path,
+    let pending = stage_private(
+        &path,
+        ".tmp-",
         &serde_json::to_vec_pretty(&config).expect("configuration JSON"),
     )?;
+    // Publish only after both files are complete. Never overwrite a key another config may use.
+    let (_, key_file) = key
+        .keep()
+        .map_err(|_| invalid("cannot save trading-key file"))?;
+    if pending.persist(&path).is_err() {
+        let _ = fs::remove_file(key_file);
+        return Err(invalid("cannot replace configuration file"));
+    }
     Ok(credentials.identity())
 }
 
@@ -190,27 +205,18 @@ fn parse_key(text: &str) -> Result<Zeroizing<Vec<u8>>, CliError> {
     Ok(Zeroizing::new(bytes))
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+/// Stage a complete file beside its destination (mode 600 on Unix).
+fn stage_private(path: &Path, suffix: &str, bytes: &[u8]) -> Result<NamedTempFile, CliError> {
     let error = || invalid("cannot write configuration files");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(0o600);
-        // The mode applies only on creation, so also tighten an existing file.
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .or_else(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    Ok(())
-                } else {
-                    Err(e)
-                }
-            })
-            .map_err(|_| error())?;
-    }
-    let mut file = options.open(path).map_err(|_| error())?;
-    file.write_all(bytes).map_err(|_| error())
+    let mut prefix = path.file_name().ok_or_else(error)?.to_os_string();
+    prefix.push(suffix);
+    let mut file = tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempfile_in(path.parent().expect("absolute configuration path"))
+        .map_err(|_| error())?;
+    file.write_all(bytes).map_err(|_| error())?;
+    file.as_file().sync_all().map_err(|_| error())?;
+    Ok(file)
 }
 
 fn invalid(message: &str) -> CliError {

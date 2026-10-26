@@ -156,7 +156,9 @@ A trading key can place and cancel orders only. Deposits, withdrawals, and
 creating or revoking trading keys need the owner's wallet and stay in the web app.
 
 `auth configure` writes two private files (mode 600): the configuration, holding
-the owner and the key file's path, and `trading-key` beside it. The default
+the owner and the key file's path, and a unique key file beside it. Reconfiguration
+atomically replaces the config after writing the new key; existing key files are
+left untouched for other configurations and readers. The default
 location is `$XDG_CONFIG_HOME/pascal/`, or `~/.config/pascal/` when that variable is
 unset. Override the configuration path with `--config PATH` or `PASCAL_CLI_CONFIG`.
 The CLI refuses to load a key file readable by group or other users. `auth status`
