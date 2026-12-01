@@ -133,6 +133,7 @@ async fn list_ranks_by_volume_limits_and_keeps_unknown_fields() {
     let market = &value["data"][0];
     assert_eq!(market["symbol"], "EXAMPLE.ALICE");
     assert_eq!(market["future_field"], json!({"enabled": true}));
+    assert_eq!(market["display_attributes"]["reference"]["kind"], "polygon");
     assert_eq!(
         market["stats"]["all_time"]["taker_buy_volume"],
         "9007199254740993"

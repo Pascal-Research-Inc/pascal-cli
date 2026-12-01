@@ -150,7 +150,7 @@ text_param!(
     parse_sequence
 );
 text_param!(
-    #[schemars(extend("minLength" = 3, "maxLength" = 64))]
+    #[schemars(extend("minLength" = 1, "maxLength" = 32))]
     SearchText,
     parse_search
 );
@@ -177,10 +177,10 @@ fn parse_sequence(value: &str) -> Result<String, String> {
 
 fn parse_search(value: &str) -> Result<String, String> {
     let value = value.trim();
-    if (3..=64).contains(&value.chars().count()) {
+    if (1..=32).contains(&value.chars().count()) {
         Ok(value.into())
     } else {
-        Err("search text must contain 3 to 64 characters after trimming".into())
+        Err("search text must contain 1 to 32 characters after trimming".into())
     }
 }
 

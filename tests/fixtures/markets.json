@@ -67,6 +67,12 @@
         "topic": {
           "id": "docs",
           "description": "Documentation examples"
+        },
+        "reference": {
+          "kind": "polygon",
+          "condition_id": "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "market_outcome_token_id": "1",
+          "reverse_outcome_token_id": "2"
         }
       },
       "rules_url": "https://sample-rules-url.com/events/SIM_EVENT_1/SIM_EVENT_1.MARKET_1.md",

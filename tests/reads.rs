@@ -246,7 +246,8 @@ async fn invalid_tool_inputs_fail_locally_and_api_errors_use_the_same_envelope()
     let catalog = commands::schema::run(&SchemaParams { command: vec![] }).expect("catalog");
     let failure = jsonschema::validator_for(&catalog.data.failure).expect("failure envelope");
     for (tool, input) in [
-        ("pascal_market_search", json!({"query":"ab"})),
+        ("pascal_market_search", json!({"query":"  "})),
+        ("pascal_market_search", json!({"query":"a".repeat(33)})),
         ("pascal_market_search", json!({"query":"valid","limit":101})),
         ("pascal_market_trades", json!({"symbol":SYMBOL,"limit":501})),
         (

@@ -16,8 +16,9 @@
 | `trading_keys` | [Trading Keys](https://docs.pascal.trade/llms/api.txt#trading-keys) |
 
 `markets.json` adapts the market example into two differently ranked markets. Its
-symbols, descriptions, prices, volumes, and timestamps are test values. Optional
-fields are omitted to exercise missing values, and some integer strings exceed
+symbols, descriptions, prices, volumes, and timestamps are test values. One market
+includes the documented `display_attributes.reference` example. Optional fields are
+omitted to exercise missing values, and some integer strings exceed
 JavaScript's exact integer range to verify lossless JSON output.
 
 Tests add unknown fields, explicit nulls, and opaque cursors at runtime to check

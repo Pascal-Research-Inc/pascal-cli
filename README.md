@@ -86,7 +86,7 @@ read another public account. `account get` shows collateral, open orders, positi
 and pending transfers; `--symbol` filters orders and positions, and
 `--exclude-orders` omits orders.
 
-Search accepts 3 to 64 characters after trimming, `--status live|resolved|all`, and
+Search accepts 1 to 32 characters after trimming, `--status live|resolved|all`, and
 `--sort volume_24h|volume_all_time`. Its limit is 1 to 100, default 20. Candles
 accept `--interval 1m|5m|15m|1h|4h|12h|1d`, `--end-time-ms` (exclusive, defaults to
 now), and a limit of 1 to 500, default 20. Add an inclusive `--start-time-ms` for an

@@ -225,18 +225,17 @@ pub struct Scalar {
     pub suffix: String,
 }
 
-/// External resolution reference. Current documentation describes Polymarket.
+/// External market informing resolution. Fields depend on kind; discriminator
+/// values remain open to new reference types.
 #[derive(Deserialize, JsonSchema)]
 pub struct Reference {
-    /// Reference provider, currently polymarket.
+    /// Reference type, currently polygon.
     pub kind: String,
-    /// Mirrored market slug.
-    pub market_slug: String,
-    /// Mirrored condition identifier.
-    pub condition_id: String,
-    /// Token whose winning outcome settles this market at 1 USD.
+    /// Condition identifier of the referenced market on Polygon.
+    pub condition_id: Option<String>,
+    /// On-chain token whose win resolves this market to 1.000000.
     pub market_outcome_token_id: Option<String>,
-    /// Token whose winning outcome settles this market at 0 USD.
+    /// On-chain token whose win resolves this market to 0.000000.
     pub reverse_outcome_token_id: Option<String>,
 }
 
