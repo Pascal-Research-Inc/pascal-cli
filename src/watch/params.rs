@@ -53,6 +53,7 @@ pub struct CandleParams {
 #[serde(deny_unknown_fields)]
 pub struct AccountParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
     /// Omit orders from the snapshot and subsequent order updates.
     #[arg(long)]

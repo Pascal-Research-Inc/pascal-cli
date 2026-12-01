@@ -247,12 +247,15 @@ pub enum SearchOrder {
 pub struct MarketSearchParams {
     /// Search symbols, descriptions, topics, and tags.
     pub query: SearchText,
+    /// Include live markets, resolved markets, or both.
     #[arg(long, value_enum, default_value = "all")]
     #[serde(default)]
     pub status: MarketStatus,
-    #[arg(long = "sort", value_enum, default_value = "volume_24h")]
+    /// Rank results by contracts traded in the last 24 hours or all time.
+    #[arg(long, value_enum, default_value = "volume_24h")]
     #[serde(default)]
     pub order_by: SearchOrder,
+    /// Maximum number of markets to return.
     #[arg(long, default_value_t = Limit::default())]
     #[serde(default)]
     pub limit: Limit<100>,
@@ -287,7 +290,9 @@ pub enum Interval {
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CandleParams {
+    /// Market symbol in EVENT.MARKET format, case-insensitive.
     pub symbol: Symbol,
+    /// Candle aggregation interval.
     #[arg(long, value_enum, default_value = "1h")]
     #[serde(default)]
     pub interval: Interval,
@@ -307,10 +312,12 @@ pub struct CandleParams {
 #[serde(deny_unknown_fields)]
 pub struct AccountParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
     /// Filter orders and positions to one market.
     #[arg(long)]
     pub symbol: Option<Symbol>,
+    /// Return an empty orders array.
     #[arg(long)]
     #[serde(default)]
     pub exclude_orders: bool,
@@ -324,6 +331,7 @@ macro_rules! history_params {
         #[schemars(extend("not" = {"required": ["before_cursor", "at_or_before_seq"], "properties": {"before_cursor": {"type": "string"}, "at_or_before_seq": {"type": "string"}}}))]
         pub struct $name {
             $($fields)*
+            /// Maximum number of items in this page.
             #[arg(long, default_value_t = Limit::default())]
             #[serde(default)]
             pub limit: Limit<500>,
@@ -348,15 +356,19 @@ macro_rules! history_params {
     };
 }
 
-history_params!(TradesParams { pub symbol: Symbol, });
+history_params!(TradesParams {
+    /// Market symbol in EVENT.MARKET format, case-insensitive.
+    pub symbol: Symbol,
+});
 history_params!(FillsParams {
     /// Account owner; defaults to the configured account.
-    pub owner: Option<Owner>,
+    #[arg(long)] pub owner: Option<Owner>,
+    /// Filter fills to one market.
     #[arg(long)] pub symbol: Option<Symbol>,
 });
 history_params!(TransfersParams {
     /// Account owner; defaults to the configured account.
-    pub owner: Option<Owner>,
+    #[arg(long)] pub owner: Option<Owner>,
 });
 
 pub mod history;

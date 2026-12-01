@@ -53,6 +53,7 @@ async fn public_history_examples_have_matching_cli_mcp_schemas_and_requests() {
             args: vec![
                 "account",
                 "closed-positions",
+                "--owner",
                 OWNER,
                 "--symbols",
                 LOWER,
@@ -80,6 +81,7 @@ async fn public_history_examples_have_matching_cli_mcp_schemas_and_requests() {
             args: vec![
                 "account",
                 "resolutions",
+                "--owner",
                 OWNER,
                 "--limit",
                 "2",
@@ -92,7 +94,7 @@ async fn public_history_examples_have_matching_cli_mcp_schemas_and_requests() {
         },
         Case {
             sample: "pnl",
-            args: vec!["account", "pnl", OWNER],
+            args: vec!["account", "pnl", "--owner", OWNER],
             input: json!({}),
             endpoint: format!("/api/v1/accounts/{OWNER}/history"),
             query: vec![],
@@ -102,6 +104,7 @@ async fn public_history_examples_have_matching_cli_mcp_schemas_and_requests() {
             args: vec![
                 "account",
                 "pnl-movers",
+                "--owner",
                 OWNER,
                 "--window",
                 "7d",
@@ -446,6 +449,7 @@ async fn position_history_cursors_are_opaque_and_reads_stop_at_one_page() {
         "pascal",
         "account",
         "position-history",
+        "--owner",
         OWNER,
         "--symbols",
         SYMBOLS,
@@ -465,6 +469,7 @@ async fn position_history_cursors_are_opaque_and_reads_stop_at_one_page() {
         "pascal",
         "account",
         "closed-positions",
+        "--owner",
         OWNER,
         "--symbols",
         SYMBOLS,
@@ -495,12 +500,12 @@ async fn position_history_cursors_are_opaque_and_reads_stop_at_one_page() {
 async fn historical_readiness_errors_keep_public_codes_and_retryability() {
     for (args, endpoint, code) in [
         (
-            vec!["account", "position-history", OWNER],
+            vec!["account", "position-history", "--owner", OWNER],
             format!("/api/v2/accounts/{OWNER}/position-instances"),
             "HISTORY_NOT_READY",
         ),
         (
-            vec!["account", "pnl-movers", OWNER, "--window", "24h"],
+            vec!["account", "pnl-movers", "--owner", OWNER, "--window", "24h"],
             format!("/api/v1/accounts/{OWNER}/pnl-movers"),
             "SERVICE_UNAVAILABLE",
         ),

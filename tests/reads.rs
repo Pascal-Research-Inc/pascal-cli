@@ -117,7 +117,7 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             body: None,
         },
         Case {
-            args: vec!["account", "get", OWNER, "--symbol", SYMBOL],
+            args: vec!["account", "get", "--owner", OWNER, "--symbol", SYMBOL],
             tool: "pascal_account_get",
             input: json!({"owner":OWNER,"symbol":SYMBOL}),
             sample: "account",
@@ -129,6 +129,7 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             args: vec![
                 "account",
                 "fills",
+                "--owner",
                 OWNER,
                 "--symbol",
                 SYMBOL,
@@ -149,7 +150,7 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             body: None,
         },
         Case {
-            args: vec!["account", "transfers", OWNER, "--limit", "2"],
+            args: vec!["account", "transfers", "--owner", OWNER, "--limit", "2"],
             tool: "pascal_account_transfers",
             input: json!({"owner":OWNER,"limit":2}),
             sample: "transfers",

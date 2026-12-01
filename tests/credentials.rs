@@ -45,7 +45,7 @@ fn call(config: &Path, args: &[&str], stdin: &str) -> Output {
 fn configure(config: &Path, owner: &str, seed: u8) -> Output {
     call(
         config,
-        &["auth", "configure", owner],
+        &["auth", "configure", "--owner", owner],
         &format!("{seed:02x}").repeat(32),
     )
 }
@@ -94,7 +94,7 @@ fn configure_accepts_web_app_keys_on_stdin_and_never_exposes_them() {
     let dir = tempfile::tempdir().expect("directory");
     let config = dir.path().join("config.json");
     let run = |args: &[&str], stdin: &str| call(&config, args, stdin);
-    let configure = |secret: &str| run(&["auth", "configure", OWNER], secret);
+    let configure = |secret: &str| run(&["auth", "configure", "--owner", OWNER], secret);
 
     // The public quickstart accepts base58, 64-character hex, and JSON byte arrays.
     let seed = [8u8; 32];
@@ -155,9 +155,15 @@ fn configure_accepts_web_app_keys_on_stdin_and_never_exposes_them() {
         bs58::encode(ring::signature::KeyPair::public_key(&pair).as_ref()).into_string()
     };
     for (args, secret) in [
-        (vec!["auth", "configure", OWNER], "DO_NOT_ECHO_THIS_SECRET"),
-        (vec!["auth", "configure", OWNER], ""),
-        (vec!["auth", "configure", wallet.as_str()], &"09".repeat(32)),
+        (
+            vec!["auth", "configure", "--owner", OWNER],
+            "DO_NOT_ECHO_THIS_SECRET",
+        ),
+        (vec!["auth", "configure", "--owner", OWNER], ""),
+        (
+            vec!["auth", "configure", "--owner", wallet.as_str()],
+            &"09".repeat(32),
+        ),
     ] {
         let rejected = run(&args, secret);
         assert!(!rejected.status.success());

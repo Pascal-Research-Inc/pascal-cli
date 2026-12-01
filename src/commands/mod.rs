@@ -9,6 +9,7 @@ pub mod schema;
 #[cfg(test)]
 mod tests;
 
+use std::path::Path;
 use std::time::Duration;
 
 use schemars::JsonSchema;
@@ -18,7 +19,6 @@ use crate::api::{Client, READ_URL};
 use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
-use crate::params::require_owner;
 use crate::response::{SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
@@ -74,18 +74,7 @@ async fn run_at(
     read_url: &str,
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
-    cli.command.resolve_owner(|| match credentials {
-        Some(credentials) => Ok(credentials.owner.clone()),
-        None => credentials::configured_owner(cli.global.config.as_deref()),
-    })?;
-    if cli.global.dry_run {
-        let Command::Order(command) = &cli.command else {
-            return Err(CliError::usage(
-                "--dry-run is only available for order commands",
-            ));
-        };
-        return orders::preview(command).map(CommandResult::OrderPreview);
-    }
+    resolve_owner(&mut cli.command, credentials, cli.global.config.as_deref())?;
     let client = || Client::new(read_url, Duration::from_secs(cli.global.timeout.get()));
     match &cli.command {
         Command::Schema(params) => {
@@ -120,13 +109,40 @@ async fn run_at(
     }
 }
 
-/// The CLI and MCP both dispatch through these same typed operations.
+/// Fill in a missing owner: the signing account when credentials are loaded,
+/// otherwise the configured account. An order's explicit owner must match the
+/// signing account; reads may name any public account.
+pub fn resolve_owner(
+    command: &mut Command,
+    credentials: Option<&Credentials>,
+    config: Option<&Path>,
+) -> Result<(), CliError> {
+    let order = matches!(command, Command::Order(_));
+    let Some(owner) = command.owner_mut() else {
+        return Ok(());
+    };
+    match (owner.as_ref(), credentials) {
+        (Some(requested), Some(credentials))
+            if order && requested.as_str() != credentials.owner.as_str() =>
+        {
+            return Err(CliError::usage(
+                "requested owner does not match the configured owner",
+            ));
+        }
+        (Some(_), _) => {}
+        (None, Some(credentials)) => *owner = Some(credentials.owner.clone()),
+        (None, None) => *owner = Some(credentials::configured_owner(config)?),
+    }
+    Ok(())
+}
+
+/// The CLI and MCP both dispatch through these same typed operations. Callers
+/// resolve owners first.
 pub async fn execute(
     client: &Client,
     command: &mut Command,
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
-    command.resolve_owner(|| require_owner(credentials.map(|c| &c.owner)).cloned())?;
     match command {
         Command::Market(command) => match command {
             MarketCommand::List(p) => markets::list(client, p)
@@ -183,6 +199,9 @@ pub async fn execute(
                 .await
                 .map(|r| CommandResult::AccountPnlMovers(Box::new(r))),
         },
+        Command::Order(command) if command.write().dry_run => {
+            orders::preview(command).map(CommandResult::OrderPreview)
+        }
         Command::Order(command) => {
             let credentials =
                 credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;

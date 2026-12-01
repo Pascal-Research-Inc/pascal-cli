@@ -62,9 +62,9 @@ pascal market search "election" --limit 5
 pascal market book EXAMPLE.ALICE
 pascal market trades EXAMPLE.ALICE --limit 20
 pascal market candles EXAMPLE.ALICE --interval 1h --limit 24
-pascal account get OWNER
-pascal account fills OWNER --symbol EXAMPLE.ALICE
-pascal account transfers OWNER
+pascal account get
+pascal account fills --owner OWNER --symbol EXAMPLE.ALICE
+pascal account transfers --owner OWNER
 pascal schema
 pascal version -o json
 ```
@@ -82,12 +82,12 @@ case-insensitive and must use `EVENT.MARKET` format.
 
 `OWNER` is the account owner's base58 Solana public key. Account reads and
 `watch account` default to the configured account (see [Trading](#trading)); pass
-an owner to read another public account. `account get` shows collateral, open orders, positions,
-and pending transfers; `--symbol` filters orders and positions, and
-`--exclude-orders` omits orders.
+`--owner OWNER` to read another public account. `account get` shows collateral,
+open orders, positions, and pending transfers; `--symbol` filters orders and
+positions, and `--exclude-orders` omits orders.
 
 Search accepts 1 to 32 characters after trimming, `--status live|resolved|all`, and
-`--sort volume_24h|volume_all_time`. Its limit is 1 to 100, default 20. Candles
+`--order-by volume_24h|volume_all_time`. Its limit is 1 to 100, default 20. Candles
 accept `--interval 1m|5m|15m|1h|4h|12h|1d`, `--end-time-ms` (exclusive, defaults to
 now), and a limit of 1 to 500, default 20. Add an inclusive `--start-time-ms` for an
 explicit range instead of a candle count.
@@ -168,14 +168,14 @@ The app shows your account public key and the new key's private key. Give both t
 the CLI:
 
 ```sh
-pascal auth configure OWNER   # paste the trading key's private key at the hidden prompt
+pascal auth configure --owner OWNER   # paste the trading key's private key at the hidden prompt
 pascal auth status
 pascal auth check
 ```
 
 The private key is never accepted as an argument, so it stays out of shell history
 and process listings. Scripts can pipe it on stdin instead, for example
-`pascal auth configure OWNER < trading-key.txt`. It may be base58, 64-character
+`pascal auth configure --owner OWNER < trading-key.txt`. It may be base58, 64-character
 hex, or a Solana JSON byte array, holding a 32-byte seed or a 64-byte keypair. The
 CLI checks that a keypair's public half matches its seed and rejects the owner's
 wallet key.
@@ -263,8 +263,8 @@ prints the same details on stderr. Private keys and signatures are excluded.
 Inspect account state and fills using the original owner, symbol, and client ID:
 
 ```sh
-pascal account get OWNER --symbol EXAMPLE.ALICE -o json
-pascal account fills OWNER --symbol EXAMPLE.ALICE -o json
+pascal account get --owner OWNER --symbol EXAMPLE.ALICE -o json
+pascal account fills --owner OWNER --symbol EXAMPLE.ALICE -o json
 ```
 
 Snapshots may be cached, and fills may require pagination. An absent order in one
@@ -290,7 +290,7 @@ test_client_order_id=UNUSED_CLIENT_ORDER_ID
 pascal auth status
 pascal auth check
 pascal market book "$test_symbol"
-pascal account get "$test_owner" --symbol "$test_symbol"
+pascal account get --owner "$test_owner" --symbol "$test_symbol"
 pascal order place "$test_symbol" --owner "$test_owner" --side bid --price "$test_price" --size 1 --client-order-id "$test_client_order_id" --post-only --dry-run
 ```
 
@@ -299,11 +299,11 @@ submit the same operation and confirm the terminal prompt:
 
 ```sh
 pascal order place "$test_symbol" --owner "$test_owner" --side bid --price "$test_price" --size 1 --client-order-id "$test_client_order_id" --post-only
-pascal account get "$test_owner" --symbol "$test_symbol" -o json
-pascal account fills "$test_owner" --symbol "$test_symbol" -o json
+pascal account get --owner "$test_owner" --symbol "$test_symbol" -o json
+pascal account fills --owner "$test_owner" --symbol "$test_symbol" -o json
 pascal order cancel --owner "$test_owner" --client-order-id "$test_client_order_id"
-pascal account get "$test_owner" --symbol "$test_symbol" -o json
-pascal account fills "$test_owner" --symbol "$test_symbol" -o json
+pascal account get --owner "$test_owner" --symbol "$test_symbol" -o json
+pascal account fills --owner "$test_owner" --symbol "$test_symbol" -o json
 ```
 
 Inspect records for that client order ID and retain the results. Cancel only that

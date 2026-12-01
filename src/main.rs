@@ -8,7 +8,7 @@ use clap::error::ErrorKind;
 
 use pascal_cli::cli::{self, Cli};
 use pascal_cli::commands;
-use pascal_cli::credentials::{self, Credentials, Identity};
+use pascal_cli::credentials::{Credentials, Identity};
 use pascal_cli::error::CliError;
 use pascal_cli::output::{self, OutputFormat};
 
@@ -33,12 +33,6 @@ async fn main() -> ExitCode {
         }
     };
     let format = OutputFormat::resolve(cli.global.output);
-    if cli.global.dry_run && !matches!(cli.command, cli::Command::Order(_)) {
-        return report(
-            &CliError::usage("--dry-run is only available for order commands"),
-            format,
-        );
-    }
     if let cli::Command::Mcp(params) = &cli.command {
         return match pascal_cli::mcp::run(
             std::time::Duration::from_secs(cli.global.timeout.get()),
@@ -52,9 +46,8 @@ async fn main() -> ExitCode {
         };
     }
     if matches!(cli.command, cli::Command::Watch(_))
-        && let Err(error) = cli
-            .command
-            .resolve_owner(|| credentials::configured_owner(cli.global.config.as_deref()))
+        && let Err(error) =
+            commands::resolve_owner(&mut cli.command, None, cli.global.config.as_deref())
     {
         return report(&error, format);
     }
@@ -81,32 +74,26 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Load credentials and confirm an order write before anything is signed.
 fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
-    let cli::Command::Order(command) = &mut cli.command else {
+    let cli::Command::Order(command) = &cli.command else {
         return Ok(None);
     };
-    if cli.global.dry_run {
+    if command.write().dry_run {
         return Ok(None);
     }
     command.validate()?;
-    let credentials = Credentials::load(cli.global.config.as_deref())?;
-    if command
-        .owner()
-        .is_some_and(|owner| owner.as_str() != credentials.owner.as_str())
-    {
-        return Err(CliError::usage(
-            "requested owner does not match the configured owner",
-        ));
+    let config = cli.global.config.as_deref();
+    let credentials = Credentials::load(config)?;
+    commands::resolve_owner(&mut cli.command, Some(&credentials), config)?;
+    if let cli::Command::Order(command) = &cli.command {
+        authorize(command, &credentials.identity())?;
     }
-    command
-        .owner_mut()
-        .get_or_insert_with(|| credentials.owner.clone());
-    authorize(command, &credentials.identity(), cli.global.yes)?;
     Ok(Some(credentials))
 }
 
-fn authorize(command: &cli::OrderCommand, identity: &Identity, yes: bool) -> Result<(), CliError> {
-    if yes {
+fn authorize(command: &cli::OrderCommand, identity: &Identity) -> Result<(), CliError> {
+    if command.write().yes {
         return Ok(());
     }
     if !io::stdin().is_terminal() {

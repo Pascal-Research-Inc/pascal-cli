@@ -461,11 +461,18 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         true
     );
     assert_eq!(server.received_requests().await.expect("requests").len(), 1);
+    // Submit the previewed order unchanged.
+    let Command::Order(OrderCommand::Place(params)) = &mut cli.command else {
+        panic!("place")
+    };
+    params.write.dry_run = false;
     commands::execute(&client, &mut cli.command, Some(&credentials))
         .await
         .expect("place");
-    let mut account = Cli::try_parse_from(["pascal", "account", "get", OWNER, "--symbol", SYMBOL])
-        .expect("account");
+    let mut account = Cli::try_parse_from([
+        "pascal", "account", "get", "--owner", OWNER, "--symbol", SYMBOL,
+    ])
+    .expect("account");
     let open = commands::execute(&client, &mut account.command, None)
         .await
         .expect("inspect");
@@ -473,8 +480,10 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         serde_json::to_value(open).expect("JSON")["data"]["orders"][0]["client_order_id"],
         "42"
     );
-    let mut fills = Cli::try_parse_from(["pascal", "account", "fills", OWNER, "--symbol", SYMBOL])
-        .expect("fills");
+    let mut fills = Cli::try_parse_from([
+        "pascal", "account", "fills", "--owner", OWNER, "--symbol", SYMBOL,
+    ])
+    .expect("fills");
     commands::execute(&client, &mut fills.command, None)
         .await
         .expect("inspect fills");

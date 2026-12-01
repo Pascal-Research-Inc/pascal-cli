@@ -96,6 +96,18 @@ pub enum TimeInForce {
     Ioc,
 }
 
+/// Command-line controls for order writes. They are not JSON inputs: MCP clients
+/// confirm each write with `acknowledged` instead.
+#[derive(Debug, Default, Args)]
+pub struct WriteOptions {
+    /// Submit without an interactive confirmation; required when stdin is not a terminal.
+    #[arg(long)]
+    pub yes: bool,
+    /// Preview locally without loading credentials, signing, or submitting.
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
 #[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceParams {
@@ -154,6 +166,10 @@ pub struct PlaceParams {
     )]
     #[serde(default)]
     pub replace_with_open_size: bool,
+    #[command(flatten)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub write: WriteOptions,
 }
 
 impl PlaceParams {
@@ -212,6 +228,10 @@ pub struct CancelParams {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order_id: Option<OrderId>,
+    #[command(flatten)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub write: WriteOptions,
 }
 
 impl CancelParams {
@@ -234,4 +254,8 @@ pub struct CancelAllParams {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<Owner>,
+    #[command(flatten)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub write: WriteOptions,
 }

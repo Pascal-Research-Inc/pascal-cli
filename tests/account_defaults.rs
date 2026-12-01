@@ -6,7 +6,7 @@ use clap::Parser;
 use pascal_cli::{
     api::Client,
     cli::{Cli, Command},
-    credentials,
+    commands, credentials,
     mcp::Server,
 };
 use rmcp::ServerHandler;
@@ -82,8 +82,7 @@ fn cli_previews_and_watch_resolve_the_configured_owner_without_loading_a_key() {
         config.to_str().expect("path"),
     ])
     .expect("optional account");
-    cli.command
-        .resolve_owner(|| credentials::configured_owner(cli.global.config.as_deref()))
+    commands::resolve_owner(&mut cli.command, None, cli.global.config.as_deref())
         .expect("configured default");
     let Command::Watch(command) = cli.command else {
         panic!("watch")

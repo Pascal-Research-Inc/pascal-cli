@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::api::{Client, READ_URL};
 use crate::cli::Command;
 use crate::commands::{self, schema};
-use crate::credentials::{self, Credentials};
+use crate::credentials::Credentials;
 use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
 use crate::response::Failure;
@@ -114,14 +114,10 @@ impl Server {
                 .fold(Value::Object(arguments), |args, key| json!({(key): args}));
             match serde_json::from_value::<Command>(input) {
                 Ok(mut command) => {
-                    match command.resolve_owner(|| match &self.credentials {
-                        Some(credentials) => Ok(credentials.owner.clone()),
-                        None => credentials::configured_owner(self.config.as_deref()),
-                    }) {
-                        Ok(()) => {
-                            commands::execute(&self.client, &mut command, self.credentials.as_ref())
-                                .await
-                        }
+                    let credentials = self.credentials.as_ref();
+                    match commands::resolve_owner(&mut command, credentials, self.config.as_deref())
+                    {
+                        Ok(()) => commands::execute(&self.client, &mut command, credentials).await,
                         Err(error) => Err(error),
                     }
                 }

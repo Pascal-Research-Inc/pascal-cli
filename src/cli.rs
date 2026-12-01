@@ -17,7 +17,7 @@ use crate::params::history::{
     BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
     ResolutionsParams, ResolvedMarketsParams,
 };
-use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
+use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams, WriteOptions};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
@@ -31,16 +31,6 @@ pub struct GlobalArgs {
     /// PASCAL_OWNER_PUBLIC_KEY and PASCAL_TRADING_PRIVATE_KEY replace the default file, not one named here.
     #[arg(long, global = true, env = "PASCAL_CLI_CONFIG")]
     pub config: Option<PathBuf>,
-
-    /// Authorize an order write without an interactive confirmation.
-    #[arg(long, global = true)]
-    #[serde(default)]
-    pub yes: bool,
-
-    /// Preview an order locally without loading credentials, signing, or submitting it.
-    #[arg(long, global = true)]
-    #[serde(default)]
-    pub dry_run: bool,
 
     /// Output format (default: table on a terminal, JSON otherwise).
     #[arg(short, long, global = true, value_enum, env = "PASCAL_CLI_OUTPUT")]
@@ -102,12 +92,9 @@ pub enum Command {
 }
 
 impl Command {
-    /// Resolve account selection once, loading a default only when it is needed.
-    pub fn resolve_owner(
-        &mut self,
-        default: impl FnOnce() -> Result<Owner, CliError>,
-    ) -> Result<(), CliError> {
-        let owner = match self {
+    /// The account this command reads or trades for, when it takes one.
+    pub fn owner_mut(&mut self) -> Option<&mut Option<Owner>> {
+        Some(match self {
             Self::Account(AccountCommand::Get(p)) => &mut p.owner,
             Self::Account(AccountCommand::Fills(p)) => &mut p.owner,
             Self::Account(AccountCommand::Transfers(p)) => &mut p.owner,
@@ -117,12 +104,8 @@ impl Command {
             Self::Account(AccountCommand::PnlMovers(p)) => &mut p.owner,
             Self::Order(command) => command.owner_mut(),
             Self::Watch(WatchCommand::Account(p)) => &mut p.owner,
-            _ => return Ok(()),
-        };
-        if owner.is_none() {
-            *owner = Some(default()?);
-        }
-        Ok(())
+            _ => return None,
+        })
     }
 }
 
@@ -174,6 +157,14 @@ impl OrderCommand {
         }
     }
 
+    pub fn write(&self) -> &WriteOptions {
+        match self {
+            Self::Place(p) => &p.write,
+            Self::Cancel(p) => &p.write,
+            Self::CancelAll(p) => &p.write,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), CliError> {
         match self {
             Self::Place(p) => p.validate(),
@@ -198,6 +189,9 @@ pub enum MarketCommand {
   pascal market get EXAMPLE.ALICE -o json | jq '.data.resolution'")]
     Get(MarketGetParams),
     /// Search market symbols, descriptions, topics, and tags
+    #[command(after_help = "Examples:
+  pascal market search election
+  pascal market search nba --status live --order-by volume_all_time")]
     Search(MarketSearchParams),
     /// Get the order book for one market
     Book(MarketGetParams),

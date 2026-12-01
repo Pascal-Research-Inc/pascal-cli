@@ -27,6 +27,7 @@ pub const KEY_ENV: &str = "PASCAL_TRADING_PRIVATE_KEY";
 #[serde(deny_unknown_fields)]
 pub struct ConfigureParams {
     /// Account owner's public key shown in the Pascal web app.
+    #[arg(long)]
     pub owner: Owner,
 }
 

@@ -48,7 +48,7 @@ fn args(channel: &str) -> Vec<&str> {
         "filtered_trades" => vec!["filtered-trades"],
         "candles" => vec!["candles", SYMBOL, "--interval", "1m"],
         "mark_price_candles" => vec!["mark-price-candles", SYMBOL, "--interval", "1m"],
-        "account" => vec!["account", OWNER],
+        "account" => vec!["account", "--owner", OWNER],
         "market_update" => vec!["markets"],
         _ => panic!("unknown public channel"),
     }

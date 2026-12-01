@@ -63,11 +63,13 @@ pub(crate) fn value_name(value: impl ValueEnum) -> String {
 #[serde(deny_unknown_fields)]
 pub struct OwnerParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
 }
 
 history_params!(ResolutionsParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
 });
 
@@ -92,20 +94,23 @@ pub enum SortOrder {
 #[serde(deny_unknown_fields)]
 pub struct PositionHistoryParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
     /// Filter up to 100 markets, comma-separated.
     #[arg(long)]
     pub symbols: Option<Symbols<100>>,
-    /// Keep ordering, direction, and symbols unchanged when continuing with a cursor.
+    /// Sort field; keep it, the direction, and symbols unchanged when continuing with a cursor.
     #[arg(long, value_enum, default_value = "close_time")]
     #[serde(default)]
     pub order_by: PositionOrder,
+    /// Sort direction.
     #[arg(long, value_enum, default_value = "desc")]
     #[serde(default)]
     pub sort_order: SortOrder,
     /// Opaque next_cursor from the preceding page.
     #[arg(long)]
     pub before_cursor: Option<String>,
+    /// Maximum number of closed positions in this page.
     #[arg(long, default_value_t = Limit::default())]
     #[serde(default)]
     pub limit: Limit<1000>,
@@ -144,6 +149,7 @@ fn default_movers_limit() -> Limit<100> {
 #[serde(deny_unknown_fields)]
 pub struct PnlMoversParams {
     /// Account owner; defaults to the configured account.
+    #[arg(long)]
     pub owner: Option<Owner>,
     /// Historical comparison window; the actual start is returned as start_ms.
     #[arg(long, value_enum)]
@@ -151,12 +157,15 @@ pub struct PnlMoversParams {
     /// Filter up to 100 markets, comma-separated.
     #[arg(long)]
     pub symbols: Option<Symbols<100>>,
+    /// Rank markets by the size of their PnL change, or by its signed value.
     #[arg(long, value_enum, default_value = "abs_pnl_change")]
     #[serde(default)]
     pub order_by: MoversOrder,
+    /// Sort direction.
     #[arg(long, value_enum, default_value = "desc")]
     #[serde(default)]
     pub sort_order: SortOrder,
+    /// Maximum number of markets to return.
     #[arg(long, default_value_t = default_movers_limit())]
     #[serde(default = "default_movers_limit")]
     pub limit: Limit<100>,
@@ -220,12 +229,15 @@ impl From<ResolvedLimit> for u32 {
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedMarketsParams {
+    /// How far back to look for resolved markets.
     #[arg(long, value_enum, default_value = "24h")]
     #[serde(default)]
     pub lookback: ResolvedLookback,
+    /// Order by resolution time or by contracts traded.
     #[arg(long, value_enum, default_value = "resolution_time")]
     #[serde(default)]
     pub order_by: ResolvedOrder,
+    /// Maximum number of markets to return: 50, 100, or 200.
     #[arg(long, value_enum, default_value = "50")]
     #[serde(default)]
     pub limit: ResolvedLimit,
@@ -249,6 +261,7 @@ pub struct BatchCandlesParams {
     /// Up to 20 comma-separated market symbols.
     #[arg(long)]
     pub symbols: Symbols<20>,
+    /// Candle aggregation interval.
     #[arg(long, value_enum, default_value = "1h")]
     #[serde(default)]
     pub interval: Interval,

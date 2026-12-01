@@ -94,7 +94,7 @@ fn invalid_arguments_are_json_usage_errors_with_exit_2() {
         vec!["mcp", "--dry-run"],
         vec!["watch", "book", "A.B", "--count", "0"],
         vec!["watch", "all-trades", "--duration", "0"],
-        vec!["watch", "account", "invalid"],
+        vec!["watch", "account", "--owner", "invalid"],
         vec!["watch", "candles", "A.B", "--interval", "1s"],
         vec!["watch", "book", "A.B", "--dry-run"],
     ] {
@@ -170,20 +170,29 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     root.build();
     leaves(&root, "", &mut expected);
     assert_eq!(names, expected);
+    let described = |value: &Value| value["description"].as_str().is_some_and(|d| !d.is_empty());
     for command in commands {
+        let name = command["command"].as_str().expect("command name");
+        let trading = name.starts_with("order ");
         assert!(command.get("response").is_none());
         for key in ["input", "output"] {
             jsonschema::validator_for(&command[key]).expect("valid standalone schema");
         }
+        // Inputs document --help, MCP tool parameters, and the catalog at once.
+        let properties = command["input"]["properties"].as_object();
+        for (id, property) in properties.into_iter().flatten() {
+            assert!(described(property), "{name} input {id} needs a description");
+        }
         for arg in command["args"].as_array().expect("arguments") {
             let id = arg["id"].as_str().expect("argument id");
+            assert!(described(arg), "{name} argument {id} needs a description");
+            // Order confirmation flags are CLI-only; MCP uses acknowledged instead.
+            let cli_only = trading && matches!(id, "yes" | "dry_run");
             assert!(
-                command["input"]["properties"].get(id).is_some(),
+                cli_only || command["input"]["properties"].get(id).is_some(),
                 "{id} must be described by the input schema"
             );
         }
-        let name = command["command"].as_str().expect("command name");
-        let trading = name.starts_with("order ");
         assert_eq!(command["streaming"], name.starts_with("watch "));
         assert_eq!(command["read_only"], !trading && name != "auth configure");
         assert_eq!(

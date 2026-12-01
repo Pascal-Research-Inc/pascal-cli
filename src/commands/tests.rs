@@ -82,6 +82,7 @@ async fn account_reads_default_to_config_and_explicit_owners_bypass_it() {
             "pascal",
             "account",
             operation,
+            "--owner",
             other,
             "--config",
             "/nonexistent/unused-config.json",
