@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::process::{Command, Output, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{CommandFactory, Parser};
 use pascal_cli::cli::Cli;
 use pascal_cli::commands::schema;
+use pascal_cli::params::orders::OrderId;
 use pascal_cli::params::{MarketGetParams, MarketListParams, SchemaParams};
 use serde_json::{Value, json};
 
@@ -421,4 +423,56 @@ fn order_dry_runs_are_unsigned_offline_and_use_the_preview_schema() {
     );
     assert_eq!(invalid.status.code(), Some(2));
     assert_eq!(response(&invalid)["error"]["code"], "USAGE");
+}
+
+#[test]
+fn omitted_client_order_ids_default_to_increasing_unix_microseconds() {
+    let now = || {
+        let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock");
+        u64::try_from(elapsed.as_micros()).expect("microseconds")
+    };
+    let preview = || {
+        let output = run(
+            &[
+                "order",
+                "place",
+                "EXAMPLE.ALICE",
+                "--owner",
+                "11111111111111111111111111111111",
+                "--side",
+                "bid",
+                "--price",
+                "0.5",
+                "--size",
+                "1",
+                "--dry-run",
+            ],
+            None,
+        );
+        assert!(output.status.success());
+        let id = &response(&output)["data"]["operation"]["place"]["client_order_id"];
+        id.as_str()
+            .expect("generated ID")
+            .parse::<u64>()
+            .expect("u64")
+    };
+    let before = now();
+    let (first, second) = (preview(), preview());
+    assert!(before <= first && first < second && second <= now());
+
+    // One process never repeats an ID, even within a microsecond.
+    let ids: Vec<_> = (0..1000)
+        .map(|_| OrderId::generate().expect("ID").value())
+        .collect();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+
+    let catalog = schema::run(&SchemaParams { command: vec![] }).expect("catalog");
+    let place = catalog
+        .data
+        .commands
+        .iter()
+        .find(|c| c.command == "order place")
+        .expect("place");
+    let required = place.input["required"].as_array().expect("required inputs");
+    assert!(!required.contains(&json!("client_order_id")));
 }

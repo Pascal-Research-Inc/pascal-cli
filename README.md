@@ -209,8 +209,8 @@ Order commands use the configured owner; an optional `--owner` must match it.
 These commands submit to production:
 
 ```sh
-pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 10 --client-order-id 1001
-pascal order cancel --client-order-id 1001
+pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 10
+pascal order cancel --client-order-id 1764547200000000
 pascal order cancel --order-id 987654321
 pascal order cancel-all EXAMPLE.ALICE
 ```
@@ -219,19 +219,25 @@ Order inputs, local credentials, and the owner match are checked before
 confirmation. An interactive terminal shows the owner, signer, and operation,
 then asks for confirmation. The same loaded key is used for submission. Scripts
 must pass `--yes` to authorize submission; `--yes` also skips the terminal prompt.
-Choose an explicit client order ID below `18446744073709551615`, unique across
-the owner's open orders. Prices use exact decimal strings, never floating point.
+Prices use exact decimal strings, never floating point.
+
+Without `--client-order-id`, placement uses the current Unix time in microseconds
+as the client order ID, and IDs assigned by one process always increase. Any ID must
+be below `18446744073709551615` and unique across the owner's open orders. The ID
+appears in the confirmation prompt, the result, and the details of any write error.
 
 Add `--dry-run` to any of the three order commands for an unsigned local preview:
 
 ```sh
-pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 1 --client-order-id 1001 --dry-run
+pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 1 --dry-run
 ```
 
 A preview validates and normalizes the inputs, using the configured owner unless
 `--owner` is supplied. It never loads the key, makes HTTP requests, or requires
 confirmation. With an explicit owner, no configuration is needed.
-It returns `data.dry_run: true` and the operation with its normalized parameters.
+It returns `data.dry_run: true` and the operation with its normalized parameters,
+including an assigned client order ID. To submit exactly the previewed operation,
+pass that ID with `--client-order-id`.
 It does not verify account authorization, balances, tick rules, or exchange
 acceptance. Use `auth check` separately to inspect the configured key. `--dry-run`
 applies only to CLI order commands; MCP order tools still require acknowledgement

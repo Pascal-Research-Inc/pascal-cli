@@ -312,6 +312,38 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
 }
 
 #[tokio::test]
+async fn mcp_orders_without_a_client_id_sign_and_report_a_generated_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/orders"))
+        .respond_with(
+            ResponseTemplate::new(503).set_body_json(
+                json!({"status":"error","data":{"code":"TIMEOUT","message":"unknown"}}),
+            ),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mcp = Server::with_trading(client(&server, Duration::from_secs(1)), credentials());
+    let input = json!({"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","acknowledged":true});
+    let result = mcp
+        .call(
+            "pascal_order_place",
+            input.as_object().expect("args").clone(),
+        )
+        .await
+        .expect("tool result");
+    let failure = result.structured_content.expect("failure");
+    assert_eq!(failure["error"]["code"], "WRITE_OUTCOME_UNKNOWN");
+    // The error reports the ID that was signed, so the order can be found.
+    let reported = &failure["error"]["details"]["parameters"]["client_order_id"];
+    assert!(reported.as_str().expect("ID").parse::<u64>().is_ok());
+    let requests = server.received_requests().await.expect("requests");
+    let sent: Value = serde_json::from_slice(&requests[0].body).expect("request body");
+    assert_eq!(&sent[0]["client_order_id"], reported);
+}
+
+#[tokio::test]
 async fn disabled_tools_invalid_parameters_and_wrong_owners_never_send_requests() {
     let server = MockServer::start().await;
     let readonly = Server::new(client(&server, Duration::from_secs(1)));

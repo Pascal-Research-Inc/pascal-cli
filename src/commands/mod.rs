@@ -16,9 +16,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
+use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand, OrderCommand};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
+use crate::params::orders::OrderId;
 use crate::response::{SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
@@ -74,7 +75,7 @@ async fn run_at(
     read_url: &str,
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
-    resolve_owner(&mut cli.command, credentials, cli.global.config.as_deref())?;
+    resolve_defaults(&mut cli.command, credentials, cli.global.config.as_deref())?;
     let client = || Client::new(read_url, Duration::from_secs(cli.global.timeout.get()));
     match &cli.command {
         Command::Schema(params) => {
@@ -109,14 +110,21 @@ async fn run_at(
     }
 }
 
-/// Fill in a missing owner: the signing account when credentials are loaded,
-/// otherwise the configured account. An order's explicit owner must match the
-/// signing account; reads may name any public account.
-pub fn resolve_owner(
+/// Fill in local defaults before previewing, confirming, or signing. A new order
+/// gets a client order ID. A missing owner becomes the signing account when
+/// credentials are loaded, otherwise the configured account. An order's explicit
+/// owner must match the signing account; reads may name any public account.
+/// Values already set are kept, so the prompt and the request always agree.
+pub fn resolve_defaults(
     command: &mut Command,
     credentials: Option<&Credentials>,
     config: Option<&Path>,
 ) -> Result<(), CliError> {
+    if let Command::Order(OrderCommand::Place(params)) = command
+        && params.client_order_id.is_none()
+    {
+        params.client_order_id = Some(OrderId::generate()?);
+    }
     let order = matches!(command, Command::Order(_));
     let Some(owner) = command.owner_mut() else {
         return Ok(());

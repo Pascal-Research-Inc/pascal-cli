@@ -115,8 +115,11 @@ impl Server {
             match serde_json::from_value::<Command>(input) {
                 Ok(mut command) => {
                     let credentials = self.credentials.as_ref();
-                    match commands::resolve_owner(&mut command, credentials, self.config.as_deref())
-                    {
+                    match commands::resolve_defaults(
+                        &mut command,
+                        credentials,
+                        self.config.as_deref(),
+                    ) {
                         Ok(()) => commands::execute(&self.client, &mut command, credentials).await,
                         Err(error) => Err(error),
                     }

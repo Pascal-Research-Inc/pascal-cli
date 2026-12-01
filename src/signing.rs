@@ -5,8 +5,12 @@ use ring::digest::{SHA256, digest};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::params::orders::{Side, TimeInForce};
-use crate::{cli::OrderCommand, credentials::Credentials, error::CliError};
+use crate::params::orders::{OrderId, PlaceParams, Side, TimeInForce};
+use crate::{
+    cli::OrderCommand,
+    credentials::Credentials,
+    error::{Category, CliError},
+};
 
 pub const RECV_WINDOW_MS: u32 = 5000;
 
@@ -24,6 +28,21 @@ pub struct SignedRequest {
     pub path: &'static str,
     pub body: Value,
     pub reference: Value,
+}
+
+/// Callers assign the ID before confirmation, so prompts, previews, and errors show it.
+fn client_order_id(params: &PlaceParams) -> Result<u64, CliError> {
+    params
+        .client_order_id
+        .as_ref()
+        .map(OrderId::value)
+        .ok_or_else(|| {
+            CliError::new(
+                Category::Internal,
+                "CLIENT_ORDER_ID",
+                "no client order ID was assigned before signing",
+            )
+        })
 }
 
 /// Construct the exact bytes to sign. All reserved bytes start at zero.
@@ -59,7 +78,7 @@ pub fn permit(
             for (offset, value) in [
                 (80, p.size.value()),
                 (88, p.price.micro_usd()),
-                (96, p.client_order_id.value()),
+                (96, client_order_id(p)?),
                 (
                     104,
                     p.replace_client_order_id

@@ -82,7 +82,7 @@ fn cli_previews_and_watch_resolve_the_configured_owner_without_loading_a_key() {
         config.to_str().expect("path"),
     ])
     .expect("optional account");
-    commands::resolve_owner(&mut cli.command, None, cli.global.config.as_deref())
+    commands::resolve_defaults(&mut cli.command, None, cli.global.config.as_deref())
         .expect("configured default");
     let Command::Watch(command) = cli.command else {
         panic!("watch")

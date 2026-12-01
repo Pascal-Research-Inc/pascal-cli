@@ -1,13 +1,18 @@
 //! Validated trading inputs shared by CLI, MCP, and discovery.
 
-use std::{fmt, str::FromStr};
+use std::{
+    fmt,
+    str::FromStr,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use clap::{Args, ValueEnum};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{Owner, Symbol};
-use crate::error::CliError;
+use crate::error::{Category, CliError};
 
 text_param!(
     #[schemars(extend("pattern" = "^[0-9]{1,20}$"))]
@@ -65,6 +70,24 @@ fn parse_price(value: &str) -> Result<String, String> {
 impl OrderId {
     pub fn value(&self) -> u64 {
         self.0.parse().expect("validated order id")
+    }
+
+    /// A new client order ID: the current Unix time in microseconds. IDs from one
+    /// process always increase, so rapid or batched orders never share one.
+    pub fn generate() -> Result<Self, CliError> {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_micros()).ok())
+            .ok_or_else(|| CliError::new(Category::Internal, "CLOCK", "invalid system clock"))?;
+        let next = |last: u64| now.max(last + 1);
+        let last = LAST
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+                Some(next(last))
+            })
+            .expect("update always succeeds");
+        Ok(Self(next(last).to_string()))
     }
 }
 impl Contracts {
@@ -126,10 +149,12 @@ pub struct PlaceParams {
     /// Whole contracts; at least one.
     #[arg(long)]
     pub size: Contracts,
-    /// Explicit identifier, unique across the owner's open orders; less than u64::MAX.
+    /// Identifier unique across the owner's open orders, below u64::MAX; defaults to
+    /// the current Unix time in microseconds.
     #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("not" = {"const":"18446744073709551615"}))]
-    pub client_order_id: OrderId,
+    pub client_order_id: Option<OrderId>,
     /// Existing client order ID to replace atomically.
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -174,11 +199,10 @@ pub struct PlaceParams {
 
 impl PlaceParams {
     pub fn validate(&self) -> Result<(), CliError> {
-        if self.client_order_id.value() == u64::MAX
-            || self
-                .replace_client_order_id
-                .as_ref()
-                .is_some_and(|id| id.value() == u64::MAX)
+        if [&self.client_order_id, &self.replace_client_order_id]
+            .into_iter()
+            .flatten()
+            .any(|id| id.value() == u64::MAX)
         {
             return Err(CliError::usage(
                 "client order IDs must be less than u64::MAX",

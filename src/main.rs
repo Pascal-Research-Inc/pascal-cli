@@ -47,7 +47,7 @@ async fn main() -> ExitCode {
     }
     if matches!(cli.command, cli::Command::Watch(_))
         && let Err(error) =
-            commands::resolve_owner(&mut cli.command, None, cli.global.config.as_deref())
+            commands::resolve_defaults(&mut cli.command, None, cli.global.config.as_deref())
     {
         return report(&error, format);
     }
@@ -85,7 +85,7 @@ fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
     command.validate()?;
     let config = cli.global.config.as_deref();
     let credentials = Credentials::load(config)?;
-    commands::resolve_owner(&mut cli.command, Some(&credentials), config)?;
+    commands::resolve_defaults(&mut cli.command, Some(&credentials), config)?;
     if let cli::Command::Order(command) = &cli.command {
         authorize(command, &credentials.identity())?;
     }
