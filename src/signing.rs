@@ -51,6 +51,9 @@ pub fn permit(
     command: &OrderCommand,
     timestamp: u64,
 ) -> Result<Vec<u8>, CliError> {
+    if let Some(order) = command.exchange_order() {
+        return permit(credentials, &OrderCommand::Place(order), timestamp);
+    }
     command.validate()?;
     if command
         .owner()
@@ -61,7 +64,7 @@ pub fn permit(
         ));
     }
     let (kind, length) = match command {
-        OrderCommand::Place(_) => (1, 232),
+        OrderCommand::Place(_) | OrderCommand::Buy(_) | OrderCommand::Sell(_) => (1, 232),
         OrderCommand::Cancel(_) => (2, 96),
         OrderCommand::CancelAll(_) => (10, 120),
     };
@@ -121,6 +124,7 @@ pub fn permit(
             let symbol = p.symbol.as_str().as_bytes();
             bytes[88..88 + symbol.len()].copy_from_slice(symbol);
         }
+        OrderCommand::Buy(_) | OrderCommand::Sell(_) => unreachable!("signed as place orders"),
     }
     Ok(bytes)
 }
@@ -130,11 +134,16 @@ pub fn sign(
     command: &OrderCommand,
     timestamp: u64,
 ) -> Result<SignedRequest, CliError> {
+    // Buys and sells are signed and sent as the place orders they map to.
+    if let Some(order) = command.exchange_order() {
+        return sign(credentials, &OrderCommand::Place(order), timestamp);
+    }
     let bytes = permit(credentials, command, timestamp)?;
     let (path, body) = match command {
         OrderCommand::Place(p) => ("/api/v1/orders", serde_json::to_value(p)),
         OrderCommand::Cancel(p) => ("/api/v1/cancels", serde_json::to_value(p)),
         OrderCommand::CancelAll(p) => ("/api/v1/mass-cancels", serde_json::to_value(p)),
+        OrderCommand::Buy(_) | OrderCommand::Sell(_) => unreachable!("signed as place orders"),
     };
     let mut body = body.expect("order parameters");
     body.as_object_mut().expect("order object").remove("owner");

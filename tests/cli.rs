@@ -365,6 +365,21 @@ fn order_dry_runs_are_unsigned_offline_and_use_the_preview_schema() {
             ],
         ),
         (
+            "buy",
+            vec![
+                "buy",
+                "EXAMPLE.ALICE",
+                "--owner",
+                owner,
+                "--outcome",
+                "no",
+                "--price",
+                "0.3",
+                "--size",
+                "10",
+            ],
+        ),
+        (
             "cancel",
             vec!["cancel", "--owner", owner, "--client-order-id", "0042"],
         ),
@@ -394,6 +409,20 @@ fn order_dry_runs_are_unsigned_offline_and_use_the_preview_schema() {
         assert_eq!(value["meta"], json!({"schema_version":2}));
         let text = value.to_string();
         assert!(!text.contains("signature") && !text.contains("client_ts_ms"));
+        // Buying No at 0.30 is sent as an ask at 0.70; other operations need no translation.
+        let exchange_order = &value["data"]["exchange_order"];
+        if name == "buy" {
+            assert_eq!(value["data"]["operation"][name]["price"], "0.300000");
+            assert_eq!(exchange_order["side"], "ASK");
+            assert_eq!(exchange_order["price"], "0.700000");
+            assert_eq!(exchange_order["reduce_only"], false);
+            assert_eq!(
+                exchange_order["client_order_id"],
+                value["data"]["operation"][name]["client_order_id"]
+            );
+        } else {
+            assert!(exchange_order.is_null());
+        }
         if name == "place" {
             assert_eq!(value["data"]["operation"][name]["price"], "0.550000");
             assert_eq!(value["data"]["operation"][name]["size"], "1");

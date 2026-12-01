@@ -95,3 +95,54 @@ fn keypair_public_half_is_checked_and_owner_wallet_keys_are_rejected() {
             .is_err()
     );
 }
+
+#[test]
+fn outcome_orders_sign_exactly_as_the_documented_bid_or_ask() {
+    let credentials =
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
+    let order = |operation: &str, fields: Value| -> OrderCommand {
+        let mut input = json!({"symbol":"EXAMPLE.ALICE","size":"10","client_order_id":"42"});
+        input.as_object_mut().expect("input").extend(
+            fields
+                .as_object()
+                .expect("fields")
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+        serde_json::from_value(json!({(operation): input})).expect("order")
+    };
+    // The general docs' Yes and No table, including prices at the range edges.
+    for (operation, outcome, price, side, book_price, reduce_only) in [
+        ("buy", "yes", "0.3", "BID", "0.300000", false),
+        ("sell", "yes", "0.3", "ASK", "0.300000", true),
+        ("buy", "no", "0.3", "ASK", "0.700000", false),
+        ("sell", "no", "0.3", "BID", "0.700000", true),
+        ("buy", "no", "0.000001", "ASK", "0.999999", false),
+        ("sell", "no", "1", "BID", "0.000000", true),
+    ] {
+        let outcome_order = order(operation, json!({"outcome":outcome,"price":price}));
+        let place = order(
+            "place",
+            json!({"side":side,"price":book_price,"reduce_only":reduce_only}),
+        );
+        let case = format!("{operation} {outcome} at {price}");
+        assert_eq!(
+            signing::permit(&credentials, &outcome_order, 1731536000000).expect("permit"),
+            signing::permit(&credentials, &place, 1731536000000).expect("permit"),
+            "{case}"
+        );
+        let signed = signing::sign(&credentials, &outcome_order, 1731536000000).expect("signed");
+        assert_eq!(
+            signed.body,
+            signing::sign(&credentials, &place, 1731536000000)
+                .expect("signed")
+                .body,
+            "{case}"
+        );
+        assert_eq!(signed.body[0]["side"], side, "{case}");
+        assert_eq!(signed.body[0]["price"], book_price, "{case}");
+        assert_eq!(signed.body[0]["reduce_only"], reduce_only, "{case}");
+        assert!(signed.body[0].get("outcome").is_none(), "{case}");
+    }
+}

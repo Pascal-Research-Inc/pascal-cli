@@ -209,6 +209,8 @@ Order commands use the configured owner; an optional `--owner` must match it.
 These commands submit to production:
 
 ```sh
+pascal order buy EXAMPLE.ALICE --outcome no --price 0.30 --size 10
+pascal order sell EXAMPLE.ALICE --outcome no --price 0.45 --size 10
 pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 10
 pascal order cancel --client-order-id 1764547200000000
 pascal order cancel --order-id 987654321
@@ -226,7 +228,7 @@ as the client order ID, and IDs assigned by one process always increase. Any ID 
 be below `18446744073709551615` and unique across the owner's open orders. The ID
 appears in the confirmation prompt, the result, and the details of any write error.
 
-Add `--dry-run` to any of the three order commands for an unsigned local preview:
+Add `--dry-run` to any order command for an unsigned local preview:
 
 ```sh
 pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 1 --dry-run
@@ -243,7 +245,7 @@ acceptance. Use `auth check` separately to inspect the configured key. `--dry-ru
 applies only to CLI order commands; MCP order tools still require acknowledgement
 and submit writes when called.
 
-Placement supports limit orders with `--tif gtc|gtt|ioc` (default `gtc`),
+`order place` supports limit orders with `--tif gtc|gtt|ioc` (default `gtc`),
 `--post-only`, and `--reduce-only`. GTT requires `--expires-ts-ms`; other time-in-force
 values forbid it. Atomic replacement uses `--replace-client-order-id` and optionally
 one of `--allow-missing-replace` or `--replace-with-open-size`. Builder attribution
@@ -257,6 +259,30 @@ Requests use the documented production permit format, Ed25519 signatures, the
 local Unix millisecond clock, and a 5,000 ms receive window. Keep the system clock
 synchronized. Each call sends one signed item and unwraps its batch response;
 HTTP success alone does not establish that an order succeeded.
+
+### Yes and No orders
+
+`order buy` and `order sell` trade an outcome at that outcome's price, as the Pascal
+app does. The exchange has one contract per market: holding Yes is a long position
+and holding No is a short position. The CLI sends each order as the bid or ask from
+Pascal's [documented mapping](https://docs.pascal.trade/llms/general.txt):
+
+| Command | Sent to the exchange as |
+|---|---|
+| `buy --outcome yes --price P` | `BID` at P |
+| `sell --outcome yes --price P` | `ASK` at P, reduce-only |
+| `buy --outcome no --price P` | `ASK` at 1 - P |
+| `sell --outcome no --price P` | `BID` at 1 - P, reduce-only |
+
+Sells only reduce what you hold, so they never open the opposite position. Buying
+the opposite outcome nets against your position: holding 10 Yes and buying 15 No
+leaves 5 No. Yes is always the market's long outcome, even where the app names the
+outcomes differently, for example after teams. The preview and confirmation prompt
+show the order and the bid or ask it becomes; results and account positions use
+exchange terms (bids and asks, positive sizes for long and negative for short).
+Buys and sells accept `--tif`, `--expires-ts-ms`, `--post-only`, and
+`--client-order-id`. Use `order place` to quote bids and asks directly or to replace
+an order.
 
 ### Uncertain write outcomes
 
@@ -419,7 +445,8 @@ To authorize trading tools, explicitly start the server with:
 pascal mcp --enable-trading --config /path/to/config.json
 ```
 
-This adds `pascal_order_place`, `pascal_order_cancel`, and
+This adds `pascal_order_buy`, `pascal_order_sell`, `pascal_order_place`,
+`pascal_order_cancel`, and
 `pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
 to submit these order operations with the configured trading key. The
 server reports the configured public owner in its instructions. Omitted owners

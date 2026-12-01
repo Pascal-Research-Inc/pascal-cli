@@ -14,6 +14,7 @@ use crate::{
     credentials::Credentials,
     error::{Category, CliError},
     models::{Cancellation, Order, Placement},
+    params::orders::PlaceParams,
     response::Success,
     signing,
 };
@@ -31,6 +32,10 @@ pub struct Preview {
     /// Normalized order inputs, including the resolved owner.
     #[schemars(with = "OrderCommand")]
     pub operation: Value,
+    /// The bid or ask a buy or sell is sent as; absent for other operations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<PlaceParams>")]
+    pub exchange_order: Option<Value>,
 }
 
 pub fn preview(command: &OrderCommand) -> Result<Success<Preview>, CliError> {
@@ -38,6 +43,9 @@ pub fn preview(command: &OrderCommand) -> Result<Success<Preview>, CliError> {
     Ok(Success::new(Preview {
         dry_run: true,
         operation: serde_json::to_value(command).expect("order parameters"),
+        exchange_order: command
+            .exchange_order()
+            .map(|order| serde_json::to_value(order).expect("exchange order")),
     }))
 }
 
@@ -61,9 +69,11 @@ pub async fn execute(
     .map_err(|_| CliError::new(Category::Internal, "CLOCK", "timestamp overflow"))?;
     let request = signing::sign(credentials, command, timestamp)?;
     match command {
-        OrderCommand::Place(_) => send(client, &request)
-            .await
-            .map(|r| CommandResult::OrderPlace(Box::new(r))),
+        OrderCommand::Buy(_) | OrderCommand::Sell(_) | OrderCommand::Place(_) => {
+            send(client, &request)
+                .await
+                .map(|r| CommandResult::OrderPlace(Box::new(r)))
+        }
         OrderCommand::Cancel(_) => send(client, &request)
             .await
             .map(|r| CommandResult::OrderCancel(Box::new(r))),

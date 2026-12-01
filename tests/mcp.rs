@@ -130,7 +130,7 @@ fn trading_tools_require_startup_opt_in_and_reject_another_owner_locally() {
     session.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     let list = session.request(2, "tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 20);
+    assert_eq!(tools.len(), 22);
     for tool in tools {
         assert_ne!(tool["name"], "pascal_auth_check");
         let trading = tool["name"]

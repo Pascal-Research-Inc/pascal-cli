@@ -17,7 +17,9 @@ use crate::params::history::{
     BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
     ResolutionsParams, ResolvedMarketsParams,
 };
-use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams, WriteOptions};
+use crate::params::orders::{
+    CancelAllParams, CancelParams, OrderId, OutcomeParams, PlaceParams, WriteOptions,
+};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
@@ -74,7 +76,7 @@ pub enum Command {
     /// Configure or inspect a local trading identity
     #[command(subcommand)]
     Auth(AuthCommand),
-    /// Place or cancel orders using the configured trading key
+    /// Buy, sell, place, or cancel orders using the configured trading key
     #[command(subcommand)]
     Order(OrderCommand),
     /// Stream public WebSocket snapshots and updates; no credentials required
@@ -132,7 +134,17 @@ pub struct McpParams {
 #[derive(Debug, Subcommand, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OrderCommand {
-    /// Place a limit order, optionally replacing an existing client order ID
+    /// Buy Yes or No contracts; sent as the matching bid or ask
+    #[command(after_help = "Examples:
+  pascal order buy EXAMPLE.ALICE --outcome yes --price 0.30 --size 10
+  pascal order buy EXAMPLE.ALICE --outcome no --price 0.30 --size 10 --dry-run")]
+    Buy(OutcomeParams),
+    /// Sell Yes or No contracts you hold; never opens the opposite position
+    #[command(after_help = "Examples:
+  pascal order sell EXAMPLE.ALICE --outcome yes --price 0.62 --size 10
+  pascal order sell EXAMPLE.ALICE --outcome no --price 0.45 --size 5 --dry-run")]
+    Sell(OutcomeParams),
+    /// Place a limit bid or ask, optionally replacing an existing client order ID
     Place(PlaceParams),
     /// Cancel one order by client ID or exchange ID
     Cancel(CancelParams),
@@ -143,6 +155,7 @@ pub enum OrderCommand {
 impl OrderCommand {
     pub fn owner(&self) -> Option<&Owner> {
         match self {
+            Self::Buy(p) | Self::Sell(p) => p.owner.as_ref(),
             Self::Place(p) => p.owner.as_ref(),
             Self::Cancel(p) => p.owner.as_ref(),
             Self::CancelAll(p) => p.owner.as_ref(),
@@ -151,22 +164,45 @@ impl OrderCommand {
 
     pub fn owner_mut(&mut self) -> &mut Option<Owner> {
         match self {
+            Self::Buy(p) | Self::Sell(p) => &mut p.owner,
             Self::Place(p) => &mut p.owner,
             Self::Cancel(p) => &mut p.owner,
             Self::CancelAll(p) => &mut p.owner,
         }
     }
 
+    /// The client order ID of an order that places, which is assigned when missing.
+    pub fn client_order_id_mut(&mut self) -> Option<&mut Option<OrderId>> {
+        match self {
+            Self::Buy(p) | Self::Sell(p) => Some(&mut p.client_order_id),
+            Self::Place(p) => Some(&mut p.client_order_id),
+            Self::Cancel(_) | Self::CancelAll(_) => None,
+        }
+    }
+
     pub fn write(&self) -> &WriteOptions {
         match self {
+            Self::Buy(p) | Self::Sell(p) => &p.write,
             Self::Place(p) => &p.write,
             Self::Cancel(p) => &p.write,
             Self::CancelAll(p) => &p.write,
         }
     }
 
+    /// The place order a buy or sell is signed and sent as.
+    pub fn exchange_order(&self) -> Option<PlaceParams> {
+        match self {
+            Self::Buy(p) => Some(p.exchange_order(false)),
+            Self::Sell(p) => Some(p.exchange_order(true)),
+            Self::Place(_) | Self::Cancel(_) | Self::CancelAll(_) => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), CliError> {
         match self {
+            Self::Buy(_) | Self::Sell(_) => {
+                self.exchange_order().expect("outcome order").validate()
+            }
             Self::Place(p) => p.validate(),
             Self::Cancel(p) => p.validate(),
             Self::CancelAll(_) => Ok(()),

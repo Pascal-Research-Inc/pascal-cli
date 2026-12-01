@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand, OrderCommand};
+use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
 use crate::params::orders::OrderId;
@@ -120,10 +120,11 @@ pub fn resolve_defaults(
     credentials: Option<&Credentials>,
     config: Option<&Path>,
 ) -> Result<(), CliError> {
-    if let Command::Order(OrderCommand::Place(params)) = command
-        && params.client_order_id.is_none()
+    if let Command::Order(order) = command
+        && let Some(id) = order.client_order_id_mut()
+        && id.is_none()
     {
-        params.client_order_id = Some(OrderId::generate()?);
+        *id = Some(OrderId::generate()?);
     }
     let order = matches!(command, Command::Order(_));
     let Some(owner) = command.owner_mut() else {

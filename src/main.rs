@@ -101,7 +101,11 @@ fn authorize(command: &cli::OrderCommand, identity: &Identity) -> Result<(), Cli
             "order writes require --yes when stdin is not a terminal",
         ));
     }
-    let summary = serde_json::to_string_pretty(command).expect("public order parameters");
+    let mut summary = serde_json::to_string_pretty(command).expect("public order parameters");
+    if let Some(order) = command.exchange_order() {
+        summary += "\nSent to the exchange as:\n";
+        summary += &serde_json::to_string_pretty(&order).expect("exchange order");
+    }
     let mut stderr = io::stderr().lock();
     writeln!(
         stderr,

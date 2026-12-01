@@ -15,7 +15,7 @@ use crate::params::history::{
     BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
     ResolutionsParams, ResolvedMarketsParams,
 };
-use crate::params::orders::{CancelAllParams, CancelParams, PlaceParams};
+use crate::params::orders::{CancelAllParams, CancelParams, OutcomeParams, PlaceParams};
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
@@ -123,7 +123,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 33] {
+fn definitions() -> [Definition; 35] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -171,6 +171,12 @@ fn definitions() -> [Definition; 33] {
             .mutating(),
         Definition::new::<EmptyParams, IdentityResult>(&["auth", "status"], false).authenticated(),
         Definition::new::<EmptyParams, auth::CheckResult>(&["auth", "check"], true).authenticated(),
+        Definition::new::<OutcomeParams, orders::PlaceResult>(&["order", "buy"], true)
+            .mutating()
+            .authenticated(),
+        Definition::new::<OutcomeParams, orders::PlaceResult>(&["order", "sell"], true)
+            .mutating()
+            .authenticated(),
         Definition::new::<PlaceParams, orders::PlaceResult>(&["order", "place"], true)
             .mutating()
             .authenticated(),

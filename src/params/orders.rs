@@ -64,7 +64,11 @@ fn parse_price(value: &str) -> Result<String, String> {
     if micro > 1_000_000 {
         return Err("price cannot exceed 1 USD".into());
     }
-    Ok(format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000))
+    Ok(usd(micro))
+}
+
+fn usd(micro: u64) -> String {
+    format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000)
 }
 
 impl OrderId {
@@ -99,6 +103,11 @@ impl Price {
     pub fn micro_usd(&self) -> u64 {
         self.0.replace('.', "").parse().expect("six decimal price")
     }
+
+    /// The price of the opposite outcome: 1 USD minus this price.
+    pub fn complement(&self) -> Self {
+        Self(usd(1_000_000 - self.micro_usd()))
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
@@ -117,6 +126,15 @@ pub enum TimeInForce {
     Gtc,
     Gtt,
     Ioc,
+}
+
+/// A market's two outcomes. Yes is the long contract, which receives the settlement
+/// price; No is the short contract, which receives 1 USD minus it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Yes,
+    No,
 }
 
 /// Command-line controls for order writes. They are not JSON inputs: MCP clients
@@ -225,6 +243,79 @@ impl PlaceParams {
             ));
         }
         Ok(())
+    }
+}
+
+/// A Yes or No order, priced and sized in that outcome's contracts.
+#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OutcomeParams {
+    /// Market to trade.
+    pub symbol: Symbol,
+    /// Account owner; defaults to the configured owner and must match it.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
+    /// Outcome to trade: yes is the long contract, no is the short contract.
+    #[arg(long, value_enum)]
+    pub outcome: Outcome,
+    /// Limit price of the chosen outcome in USD, with up to six decimal places.
+    #[arg(long)]
+    pub price: Price,
+    /// Whole contracts; at least one.
+    #[arg(long)]
+    pub size: Contracts,
+    /// Identifier unique across the owner's open orders, below u64::MAX; defaults to
+    /// the current Unix time in microseconds.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("not" = {"const":"18446744073709551615"}))]
+    pub client_order_id: Option<OrderId>,
+    /// Time in force: gtc, gtt, or ioc.
+    #[arg(long, value_enum, default_value = "gtc")]
+    #[serde(default)]
+    pub tif: TimeInForce,
+    /// Expiration in Unix milliseconds; required only for gtt.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_ts_ms: Option<OrderId>,
+    /// Only provide liquidity; incompatible with ioc.
+    #[arg(long)]
+    #[serde(default)]
+    pub post_only: bool,
+    #[command(flatten)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub write: WriteOptions,
+}
+
+impl OutcomeParams {
+    /// The exchange order for this outcome, using the documented mapping: buying Yes
+    /// bids at the price, buying No asks at 1 minus it, and sells reverse the side
+    /// and only reduce the position.
+    pub fn exchange_order(&self, sell: bool) -> PlaceParams {
+        let (side, price) = match (self.outcome, sell) {
+            (Outcome::Yes, false) => (Side::Bid, self.price.clone()),
+            (Outcome::Yes, true) => (Side::Ask, self.price.clone()),
+            (Outcome::No, false) => (Side::Ask, self.price.complement()),
+            (Outcome::No, true) => (Side::Bid, self.price.complement()),
+        };
+        PlaceParams {
+            symbol: self.symbol.clone(),
+            owner: self.owner.clone(),
+            side,
+            price,
+            size: self.size.clone(),
+            client_order_id: self.client_order_id.clone(),
+            replace_client_order_id: None,
+            tif: self.tif,
+            expires_ts_ms: self.expires_ts_ms.clone(),
+            post_only: self.post_only,
+            reduce_only: sell,
+            allow_missing_replace: false,
+            replace_with_open_size: false,
+            write: WriteOptions::default(),
+        }
     }
 }
 

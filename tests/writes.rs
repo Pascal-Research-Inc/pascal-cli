@@ -180,6 +180,14 @@ async fn every_order_tool_requires_literal_true_acknowledgement() {
     let mcp = Server::with_trading(client(&server, Duration::from_secs(1)), credentials());
     for (name, input) in [
         (
+            "pascal_order_buy",
+            json!({"owner":OWNER,"symbol":SYMBOL,"outcome":"no","price":"0.3","size":"1"}),
+        ),
+        (
+            "pascal_order_sell",
+            json!({"owner":OWNER,"symbol":SYMBOL,"outcome":"yes","price":"0.3","size":"1"}),
+        ),
+        (
             "pascal_order_place",
             json!({"owner":OWNER,"symbol":SYMBOL,"side":"BID","price":"0.5","size":"1","client_order_id":"42"}),
         ),
