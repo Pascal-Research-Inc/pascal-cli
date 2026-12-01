@@ -69,31 +69,39 @@ async fn main() -> ExitCode {
         Err(error) => return report(&error, format),
     };
     match commands::run(&mut cli, credentials.as_ref()).await {
-        Ok(result) => finish(output::print_success(&result, format), format),
+        Ok(result) => {
+            let printed = finish(output::print_success(&result, format), format);
+            // A batch with failed items succeeds as a response but not as a whole.
+            match result.exit_code() {
+                0 => printed,
+                code => ExitCode::from(code),
+            }
+        }
         Err(error) => report(&error, format),
     }
 }
 
 /// Load credentials and confirm an order write before anything is signed.
 fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
-    let cli::Command::Order(OrderGroup::Write(command)) = &cli.command else {
+    let cli::Command::Order(order) = &cli.command else {
         return Ok(None);
     };
-    if command.write().dry_run {
+    // Reads need no key, and a dry run never loads one.
+    if order.write_options().is_none_or(|write| write.dry_run) {
         return Ok(None);
     }
-    command.validate()?;
+    order.validate()?;
     let config = cli.global.config.as_deref();
     let credentials = Credentials::load(config)?;
     commands::resolve_defaults(&mut cli.command, Some(&credentials), config)?;
-    if let cli::Command::Order(OrderGroup::Write(command)) = &cli.command {
-        authorize(command, &credentials.identity())?;
+    if let cli::Command::Order(order) = &cli.command {
+        authorize(order, &credentials.identity())?;
     }
     Ok(Some(credentials))
 }
 
-fn authorize(command: &cli::OrderCommand, identity: &Identity) -> Result<(), CliError> {
-    if command.write().yes {
+fn authorize(order: &OrderGroup, identity: &Identity) -> Result<(), CliError> {
+    if order.write_options().is_some_and(|write| write.yes) {
         return Ok(());
     }
     if !io::stdin().is_terminal() {
@@ -101,11 +109,18 @@ fn authorize(command: &cli::OrderCommand, identity: &Identity) -> Result<(), Cli
             "order writes require --yes when stdin is not a terminal",
         ));
     }
-    let mut summary = serde_json::to_string_pretty(command).expect("public order parameters");
-    if let Some(order) = command.exchange_order() {
-        summary += "\nSent to the exchange as:\n";
-        summary += &serde_json::to_string_pretty(&order).expect("exchange order");
-    }
+    let summary = match order {
+        OrderGroup::Batch(batch) => {
+            let items: Vec<_> = batch.orders.iter().map(describe).collect();
+            format!(
+                "{} orders in one request:\n{}",
+                items.len(),
+                items.join("\n")
+            )
+        }
+        OrderGroup::Write(command) => describe(command),
+        OrderGroup::Read(_) => unreachable!("reads are never confirmed"),
+    };
     let mut stderr = io::stderr().lock();
     writeln!(
         stderr,
@@ -122,6 +137,16 @@ fn authorize(command: &cli::OrderCommand, identity: &Identity) -> Result<(), Cli
         return Err(CliError::usage("order operation cancelled"));
     }
     Ok(())
+}
+
+/// An order as entered, followed by the bid or ask it becomes for buys and sells.
+fn describe(command: &cli::OrderCommand) -> String {
+    let mut text = serde_json::to_string_pretty(command).expect("public order parameters");
+    if let Some(order) = command.exchange_order() {
+        text += "\nSent to the exchange as:\n";
+        text += &serde_json::to_string_pretty(&order).expect("exchange order");
+    }
+    text
 }
 
 fn finish(result: io::Result<()>, format: OutputFormat) -> ExitCode {

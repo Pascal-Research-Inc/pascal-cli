@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::CommandResult;
 use crate::{
@@ -15,16 +15,54 @@ use crate::{
     credentials::Credentials,
     error::{Category, CliError},
     models::{Account, Cancellation, Fill, Order, Page, Placement},
-    params::orders::{OrderId, OrderListParams, OrderStatusParams, OutcomeParams, PlaceParams},
+    params::orders::{
+        BatchParams, OrderId, OrderListParams, OrderStatusParams, OutcomeParams, PlaceParams,
+    },
     params::{Owner, Symbol, require_owner},
-    response::Success,
-    signing,
+    response::{Failure, Item, Success},
+    signing::{self, SignedRequest},
 };
 
 pub type PlaceResult = Success<Raw<Placement>>;
 pub type CancelResult = Success<Raw<Order>>;
 pub type CancelAllResult = Success<Raw<Cancellation>>;
 pub type ListResult = Success<Raw<Vec<Order>>>;
+pub type BatchResult = Success<BatchData>;
+
+/// Each item's own response, in request order: what that order would have returned
+/// alone. meta.failed counts the failed items.
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum BatchData {
+    Placements(Vec<Item<Raw<Placement>>>),
+    Cancels(Vec<Item<Raw<Order>>>),
+}
+
+impl BatchData {
+    pub fn failures(&self) -> Vec<&Failure<'static>> {
+        fn failed<T>(items: &[Item<T>]) -> Vec<&Failure<'static>> {
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Failure(failure) => Some(failure),
+                    Item::Success(_) => None,
+                })
+                .collect()
+        }
+        match self {
+            Self::Placements(items) => failed(items),
+            Self::Cancels(items) => failed(items),
+        }
+    }
+}
+
+/// Dry-run data: one preview, or one per item for order batch.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+pub enum PreviewData {
+    One(Preview),
+    Batch(Vec<Preview>),
+}
 pub type StatusResult = Success<OrderStatus>;
 
 /// Fills checked by `order status`: the newest page, at the API's largest size.
@@ -226,20 +264,7 @@ pub async fn execute(
     credentials: &Credentials,
     command: &OrderCommand,
 ) -> Result<CommandResult, CliError> {
-    let timestamp = u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| {
-                CliError::new(
-                    Category::Internal,
-                    "CLOCK",
-                    "system clock is before the Unix epoch",
-                )
-            })?
-            .as_millis(),
-    )
-    .map_err(|_| CliError::new(Category::Internal, "CLOCK", "timestamp overflow"))?;
-    let request = signing::sign(credentials, command, timestamp)?;
+    let request = signing::sign(credentials, command, now_ms()?)?;
     let check = check_command(command, &credentials.owner);
     match command {
         OrderCommand::Buy(_) | OrderCommand::Sell(_) | OrderCommand::Place(_) => {
@@ -256,30 +281,137 @@ pub async fn execute(
     }
 }
 
+/// Sign every item with one timestamp and send them in a single request. Each item
+/// succeeds or fails on its own; failures never stop the other items.
+pub async fn execute_batch(
+    client: &Client,
+    credentials: &Credentials,
+    batch: &BatchParams,
+) -> Result<BatchResult, CliError> {
+    let timestamp = now_ms()?;
+    let requests = batch
+        .orders
+        .iter()
+        .map(|order| signing::sign(credentials, order, timestamp))
+        .collect::<Result<Vec<_>, _>>()?;
+    let checks: Vec<_> = batch
+        .orders
+        .iter()
+        .map(|order| check_command(order, &credentials.owner))
+        .collect();
+    let data = if batch.orders.cancels() {
+        BatchData::Cancels(send_batch(client, &requests, &checks).await?)
+    } else {
+        BatchData::Placements(send_batch(client, &requests, &checks).await?)
+    };
+    let mut result = Success::new(data);
+    result.meta.failed = Some(result.data.failures().len());
+    Ok(result)
+}
+
+pub fn preview_batch(batch: &BatchParams) -> Result<Success<Vec<Preview>>, CliError> {
+    batch
+        .orders
+        .iter()
+        .map(|order| preview(order).map(|preview| preview.data))
+        .collect::<Result<_, _>>()
+        .map(Success::new)
+}
+
+fn now_ms() -> Result<u64, CliError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        .ok_or_else(|| CliError::new(Category::Internal, "CLOCK", "invalid system clock"))
+}
+
 async fn send<T: DeserializeOwned>(
     client: &Client,
-    request: &signing::SignedRequest,
+    request: &SignedRequest,
     check: String,
 ) -> Result<Success<T>, CliError> {
-    match client.write(request.path, &request.body).await {
-        Ok(fetched) => Ok(Success::fetched(fetched)),
+    client
+        .write(request.path, &request.body)
+        .await
+        .map(Success::fetched)
+        .map_err(|error| write_error(error, &request.reference, &check))
+}
+
+/// Send signed items together. All items share one endpoint, which the batch
+/// validation guarantees.
+async fn send_batch<T: DeserializeOwned>(
+    client: &Client,
+    requests: &[SignedRequest],
+    checks: &[String],
+) -> Result<Vec<Item<T>>, CliError> {
+    let path = requests[0].path;
+    let body = Value::Array(requests.iter().map(|r| r.body[0].clone()).collect());
+    match client.write_batch(path, &body).await {
+        Ok(results) => Ok(results
+            .into_iter()
+            .zip(requests.iter().zip(checks))
+            .map(|(result, (request, check))| match result {
+                Ok(fetched) => Item::Success(Success::fetched(fetched)),
+                Err(error) => Item::Failure(Failure::owned(write_error(
+                    error,
+                    &request.reference,
+                    check,
+                ))),
+            })
+            .collect()),
+        // The request itself failed, so every item shares one outcome.
         Err(mut error) => {
-            let mut details = request.reference.clone();
-            // A missing or untrustworthy acknowledgement cannot establish whether a write applied.
-            if matches!(error.category, Category::Network | Category::Unavailable)
-                || error.code.starts_with("HTTP_")
-                || error.code == "INVALID_RESPONSE"
-            {
-                details["cause_code"] = error.code.clone().into();
-                details["check_command"] = check.into();
-                error.category = Category::UnknownOutcome;
-                error.code = "WRITE_OUTCOME_UNKNOWN".into();
-                error.message = "The write may have applied. Check it with details.check_command before any other write; an order missing from one snapshot is not proof it was rejected.".into();
-                error.exit_code = 5;
+            let unknown = uncertain(&error);
+            let items: Vec<_> = requests
+                .iter()
+                .zip(checks)
+                .map(|(request, check)| {
+                    let mut item = json!({"parameters": request.reference["parameters"]});
+                    if unknown {
+                        item["check_command"] = check.as_str().into();
+                    }
+                    item
+                })
+                .collect();
+            let first = &requests[0].reference;
+            let mut details = json!({"operation": path, "owner": first["owner"],
+                "client_ts_ms": first["client_ts_ms"], "recv_window_ms": first["recv_window_ms"],
+                "items": items});
+            if unknown {
+                mark_unknown(&mut error, &mut details);
             }
             error.retryable = false;
             error.details = Some(Box::new(details));
             Err(error)
         }
     }
+}
+
+/// Attach a failed write's public request details. A write that may have applied
+/// becomes WRITE_OUTCOME_UNKNOWN and names the command that checks it.
+fn write_error(mut error: CliError, reference: &Value, check: &str) -> CliError {
+    let mut details = reference.clone();
+    if uncertain(&error) {
+        details["check_command"] = check.into();
+        mark_unknown(&mut error, &mut details);
+    }
+    error.retryable = false;
+    error.details = Some(Box::new(details));
+    error
+}
+
+/// A missing or untrustworthy acknowledgement cannot establish whether a write applied.
+fn uncertain(error: &CliError) -> bool {
+    matches!(error.category, Category::Network | Category::Unavailable)
+        || error.code.starts_with("HTTP_")
+        || error.code == "INVALID_RESPONSE"
+}
+
+fn mark_unknown(error: &mut CliError, details: &mut Value) {
+    details["cause_code"] = error.code.clone().into();
+    error.category = Category::UnknownOutcome;
+    error.code = "WRITE_OUTCOME_UNKNOWN".into();
+    error.message = "The write may have applied. Check it with details.check_command before any other write; an order missing from one snapshot is not proof it was rejected.".into();
+    error.exit_code = 5;
 }

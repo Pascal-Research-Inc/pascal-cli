@@ -100,6 +100,10 @@ pub fn write_success(
                 CommandResult::OrderCancelAll(r) => orders::cancelled(&r.data.typed),
                 CommandResult::OrderList(r) => orders::open(&r.data.typed),
                 CommandResult::OrderStatus(r) => orders::status(&r.data),
+                CommandResult::OrderBatch(r) => orders::batch(&r.data),
+                CommandResult::OrderBatchPreview(r) => {
+                    serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
+                }
                 CommandResult::Version(result) => details(&[
                     ("Version", result.data.version.clone()),
                     ("JSON schema", result.data.schema_version.to_string()),

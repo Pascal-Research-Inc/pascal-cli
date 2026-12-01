@@ -19,8 +19,8 @@ use crate::params::history::{
     ResolutionsParams, ResolvedMarketsParams,
 };
 use crate::params::orders::{
-    CancelAllParams, CancelParams, OrderId, OrderListParams, OrderStatusParams, OutcomeParams,
-    PlaceParams, WriteOptions,
+    BatchParams, CancelAllParams, CancelParams, OrderId, OrderListParams, OrderStatusParams,
+    OutcomeParams, PlaceParams, WriteOptions,
 };
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -140,21 +140,46 @@ pub struct McpParams {
 pub enum OrderGroup {
     #[command(flatten)]
     Write(OrderCommand),
+    /// Send up to 50 orders, or up to 50 cancels, in one request
+    #[command(after_help = "Examples:
+  pascal order batch --file ladder.json --dry-run
+  cat ladder.json | pascal order batch --file - --yes")]
+    Batch(BatchParams),
     #[command(flatten)]
     Read(OrderRead),
+}
+
+impl OrderGroup {
+    /// Confirmation controls for commands that write; reads have none.
+    pub fn write_options(&self) -> Option<&WriteOptions> {
+        match self {
+            Self::Write(command) => Some(command.write()),
+            Self::Batch(batch) => Some(&batch.write),
+            Self::Read(_) => None,
+        }
+    }
+
+    /// Batch items are validated when they are read.
+    pub fn validate(&self) -> Result<(), CliError> {
+        match self {
+            Self::Write(command) => command.validate(),
+            Self::Batch(_) | Self::Read(_) => Ok(()),
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for OrderGroup {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         // Dispatch on the operation name so parameter errors stay specific.
-        let value = Value::deserialize(deserializer)?;
-        let read = value.as_object().is_some_and(|operation| {
-            operation.contains_key("list") || operation.contains_key("status")
-        });
-        let group = if read {
-            OrderRead::deserialize(value).map(Self::Read)
-        } else {
-            OrderCommand::deserialize(value).map(Self::Write)
+        let mut value = Value::deserialize(deserializer)?;
+        let operation = value
+            .as_object()
+            .filter(|operation| operation.len() == 1)
+            .and_then(|operation| operation.keys().next().cloned());
+        let group = match operation.as_deref() {
+            Some("list" | "status") => OrderRead::deserialize(value).map(Self::Read),
+            Some("batch") => BatchParams::deserialize(value["batch"].take()).map(Self::Batch),
+            _ => OrderCommand::deserialize(value).map(Self::Write),
         };
         group.map_err(de::Error::custom)
     }
@@ -173,7 +198,7 @@ pub enum OrderRead {
     Status(OrderStatusParams),
 }
 
-#[derive(Debug, Subcommand, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Subcommand, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OrderCommand {
     /// Buy Yes or No contracts; sent as the matching bid or ask

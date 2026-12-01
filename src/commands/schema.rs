@@ -16,7 +16,8 @@ use crate::params::history::{
     ResolutionsParams, ResolvedMarketsParams,
 };
 use crate::params::orders::{
-    CancelAllParams, CancelParams, OrderListParams, OrderStatusParams, OutcomeParams, PlaceParams,
+    BatchParams, CancelAllParams, CancelParams, OrderListParams, OrderStatusParams, OutcomeParams,
+    PlaceParams,
 };
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -39,7 +40,8 @@ pub struct Catalog {
     pub success: Value,
     /// JSON Schema of every JSON failure response, including usage errors.
     pub failure: Value,
-    /// Shared data schema for order --dry-run results; no credentials or network are used.
+    /// Shared data schema for order --dry-run results, with one preview per item for
+    /// order batch; no credentials or network are used.
     pub preview: Value,
     /// Shared watch envelope. Each message payload uses the command's output schema.
     pub stream: Value,
@@ -125,7 +127,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 37] {
+fn definitions() -> [Definition; 38] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -186,6 +188,9 @@ fn definitions() -> [Definition; 37] {
             .mutating()
             .authenticated(),
         Definition::new::<CancelAllParams, orders::CancelAllResult>(&["order", "cancel-all"], true)
+            .mutating()
+            .authenticated(),
+        Definition::new::<BatchParams, orders::BatchResult>(&["order", "batch"], true)
             .mutating()
             .authenticated(),
         Definition::new::<OrderListParams, orders::ListResult>(&["order", "list"], true),
@@ -289,13 +294,13 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
         name: root.get_name().into(),
         version: env!("CARGO_PKG_VERSION").into(),
         schema_version: SCHEMA_VERSION,
-        usage: "JSON responses use stdout, including failures. Watch emits JSON Lines using stream; validate data.message.data against the command's output schema. Reconnecting means continuity was lost: discard prior local state and wait for a fresh snapshot. Exit status is 0 on success, 1 for runtime failures, 2 for invalid arguments, and 5 when a write may have applied (WRITE_OUTCOME_UNKNOWN). Help and --version are text. Explicit -o overrides PASCAL_CLI_OUTPUT; otherwise terminals use table output and pipes use JSON.".into(),
+        usage: "JSON responses use stdout, including failures. Watch emits JSON Lines using stream; validate data.message.data against the command's output schema. Reconnecting means continuity was lost: discard prior local state and wait for a fresh snapshot. Exit status is 0 on success, 1 for runtime failures, 2 for invalid arguments, and 5 when a write may have applied (WRITE_OUTCOME_UNKNOWN). order batch returns ok: true with each item's own response and exits 1 if any item failed, or 5 if any item's outcome is unknown. Help and --version are text. Explicit -o overrides PASCAL_CLI_OUTPUT; otherwise terminals use table output and pipes use JSON.".into(),
         model_policy: "Response models are maintained from https://docs.pascal.trade/llms/api.txt; JSON Schemas are derived from these local types. Output enum values remain open strings. Raw JSON preserves unknown additive fields, missing fields, and nulls. The mcp service runs a separate protocol and is not a finite operation in this catalog.".into(),
         global_args: describe_args(&root, true),
         global_input: schema::<GlobalArgs>(),
         success: schema::<Success<Value>>(),
         failure: schema::<Failure<'static>>(),
-        preview: schema::<orders::Preview>(),
+        preview: schema::<orders::PreviewData>(),
         stream: schema::<Success<ws::StreamEvent>>(),
         commands,
     }))

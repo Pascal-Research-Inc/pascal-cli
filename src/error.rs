@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// Failure group. Categories do not guarantee that repeating an operation is safe.
-#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
     /// The request was invalid; correct it before trying again.
@@ -31,7 +31,7 @@ pub enum Category {
 }
 
 /// A failed command.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CliError {
     pub category: Category,
     /// Stable code: Pascal's API error code, such as `SYMBOL_NOT_FOUND`, or a CLI code,

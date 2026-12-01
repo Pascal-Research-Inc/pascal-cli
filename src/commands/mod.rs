@@ -16,7 +16,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand, OrderGroup, OrderRead};
+use crate::cli::{
+    AccountCommand, AuthCommand, Cli, Command, MarketCommand, OrderCommand, OrderGroup, OrderRead,
+};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
 use crate::params::orders::OrderId;
@@ -60,8 +62,27 @@ pub enum CommandResult {
     OrderCancelAll(Box<orders::CancelAllResult>),
     OrderList(Box<orders::ListResult>),
     OrderStatus(Box<orders::StatusResult>),
+    OrderBatch(Box<orders::BatchResult>),
+    OrderBatchPreview(Success<Vec<orders::Preview>>),
     AuthCheck(Box<auth::CheckResult>),
     OrderPreview(Success<orders::Preview>),
+}
+
+impl CommandResult {
+    /// Exit status for a successful response: a batch with failed items exits 1, or
+    /// 5 if any item's outcome is unknown, so scripts notice partial failures.
+    pub fn exit_code(&self) -> u8 {
+        let Self::OrderBatch(result) = self else {
+            return 0;
+        };
+        result
+            .data
+            .failures()
+            .into_iter()
+            .map(|failure| failure.error().exit_code)
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 pub async fn run(
@@ -122,27 +143,45 @@ pub fn resolve_defaults(
     credentials: Option<&Credentials>,
     config: Option<&Path>,
 ) -> Result<(), CliError> {
-    if let Command::Order(OrderGroup::Write(order)) = command
-        && let Some(id) = order.client_order_id_mut()
-        && id.is_none()
-    {
-        *id = Some(OrderId::generate()?);
-    }
-    let order = matches!(command, Command::Order(OrderGroup::Write(_)));
-    let Some(owner) = command.owner_mut() else {
-        return Ok(());
+    let default_owner = || match credentials {
+        Some(credentials) => Ok(credentials.owner.clone()),
+        None => credentials::configured_owner(config),
     };
-    match (owner.as_ref(), credentials) {
-        (Some(requested), Some(credentials))
-            if order && requested.as_str() != credentials.owner.as_str() =>
+    let orders: Vec<&mut OrderCommand> = match command {
+        Command::Order(OrderGroup::Write(order)) => vec![order],
+        Command::Order(OrderGroup::Batch(batch)) => batch.orders.iter_mut().collect(),
+        _ => {
+            if let Some(owner) = command.owner_mut()
+                && owner.is_none()
+            {
+                *owner = Some(default_owner()?);
+            }
+            return Ok(());
+        }
+    };
+    // Look the default up once, even for a batch.
+    let default = if orders.iter().any(|order| order.owner().is_none()) {
+        Some(default_owner()?)
+    } else {
+        None
+    };
+    for order in orders {
+        if let Some(id) = order.client_order_id_mut()
+            && id.is_none()
+        {
+            *id = Some(OrderId::generate()?);
+        }
+        let owner = order.owner_mut();
+        if let (Some(requested), Some(credentials)) = (owner.as_ref(), credentials)
+            && requested.as_str() != credentials.owner.as_str()
         {
             return Err(CliError::usage(
                 "requested owner does not match the configured owner",
             ));
         }
-        (Some(_), _) => {}
-        (None, Some(credentials)) => *owner = Some(credentials.owner.clone()),
-        (None, None) => *owner = Some(credentials::configured_owner(config)?),
+        if owner.is_none() {
+            *owner = default.clone();
+        }
     }
     Ok(())
 }
@@ -216,6 +255,16 @@ pub async fn execute(
         Command::Order(OrderGroup::Read(OrderRead::Status(p))) => orders::status(client, p)
             .await
             .map(|r| CommandResult::OrderStatus(Box::new(r))),
+        Command::Order(OrderGroup::Batch(batch)) if batch.write.dry_run => {
+            orders::preview_batch(batch).map(CommandResult::OrderBatchPreview)
+        }
+        Command::Order(OrderGroup::Batch(batch)) => {
+            let credentials =
+                credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;
+            orders::execute_batch(client, credentials, batch)
+                .await
+                .map(|r| CommandResult::OrderBatch(Box::new(r)))
+        }
         Command::Order(OrderGroup::Write(command)) if command.write().dry_run => {
             orders::preview(command).map(CommandResult::OrderPreview)
         }

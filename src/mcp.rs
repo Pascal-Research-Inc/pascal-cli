@@ -140,7 +140,12 @@ impl Server {
 fn is_order_write(command: &str) -> bool {
     matches!(
         command,
-        "order buy" | "order sell" | "order place" | "order cancel" | "order cancel-all"
+        "order buy"
+            | "order sell"
+            | "order place"
+            | "order cancel"
+            | "order cancel-all"
+            | "order batch"
     )
 }
 

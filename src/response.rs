@@ -1,5 +1,7 @@
 //! Typed results and the versioned JSON contract, independent of rendering.
 
+use std::borrow::Cow;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -47,6 +49,9 @@ pub struct Meta {
     /// Whether the local limit omitted results.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
+    /// Number of batch items that failed; each item reports its own result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<usize>,
 }
 
 impl Default for Meta {
@@ -56,6 +61,7 @@ impl Default for Meta {
             freshness: Freshness::default(),
             total: None,
             truncated: None,
+            failed: None,
         }
     }
 }
@@ -65,11 +71,33 @@ impl Default for Meta {
 pub struct Failure<'a> {
     #[schemars(extend("const" = false))]
     ok: bool,
-    error: &'a CliError,
+    error: Cow<'a, CliError>,
 }
 
 impl<'a> Failure<'a> {
     pub fn new(error: &'a CliError) -> Self {
-        Self { ok: false, error }
+        Self {
+            ok: false,
+            error: Cow::Borrowed(error),
+        }
     }
+
+    pub fn owned(error: CliError) -> Failure<'static> {
+        Failure {
+            ok: false,
+            error: Cow::Owned(error),
+        }
+    }
+
+    pub fn error(&self) -> &CliError {
+        &self.error
+    }
+}
+
+/// One batch item: the response its operation would have produced alone.
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Item<T> {
+    Success(Success<T>),
+    Failure(Failure<'static>),
 }

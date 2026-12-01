@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{Owner, Symbol};
+use crate::cli::OrderCommand;
 use crate::error::{Category, CliError};
 
 text_param!(
@@ -139,7 +140,7 @@ pub enum Outcome {
 
 /// Command-line controls for order writes. They are not JSON inputs: MCP clients
 /// confirm each write with `acknowledged` instead.
-#[derive(Debug, Default, Args)]
+#[derive(Debug, Default, Clone, Args)]
 pub struct WriteOptions {
     /// Submit without an interactive confirmation; required when stdin is not a terminal.
     #[arg(long)]
@@ -149,7 +150,7 @@ pub struct WriteOptions {
     pub dry_run: bool,
 }
 
-#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceParams {
     /// Market to trade.
@@ -247,7 +248,7 @@ impl PlaceParams {
 }
 
 /// A Yes or No order, priced and sized in that outcome's contracts.
-#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OutcomeParams {
     /// Market to trade.
@@ -319,7 +320,7 @@ impl OutcomeParams {
     }
 }
 
-#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("oneOf" = [{"required":["client_order_id"],"properties":{"client_order_id":{"type":"string"},"order_id":{"type":"null"}}},{"required":["order_id"],"properties":{"order_id":{"type":"string"},"client_order_id":{"type":"null"}}}]))]
 pub struct CancelParams {
@@ -360,7 +361,7 @@ impl CancelParams {
     }
 }
 
-#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CancelAllParams {
     /// Cancel the owner's resting orders in this one market, across all trading keys.
@@ -423,4 +424,105 @@ impl OrderStatusParams {
         }
         Ok(())
     }
+}
+
+/// The most orders or cancels one write request accepts.
+pub const BATCH_LIMIT: usize = 50;
+
+/// Orders sent in one request: all placements (buy, sell, and place) or all cancels.
+/// Each item uses its command's JSON input, such as `{"buy": {...}}`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(try_from = "Vec<OrderCommand>", into = "Vec<OrderCommand>")]
+#[schemars(extend("minItems" = 1, "maxItems" = BATCH_LIMIT))]
+pub struct BatchOrders(Vec<OrderCommand>);
+
+impl BatchOrders {
+    pub fn iter(&self) -> std::slice::Iter<'_, OrderCommand> {
+        self.0.iter()
+    }
+
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, OrderCommand> {
+        self.0.iter_mut()
+    }
+
+    /// Whether this batch cancels orders rather than placing them.
+    pub fn cancels(&self) -> bool {
+        matches!(self.0.first(), Some(OrderCommand::Cancel(_)))
+    }
+}
+
+impl TryFrom<Vec<OrderCommand>> for BatchOrders {
+    type Error = String;
+
+    fn try_from(orders: Vec<OrderCommand>) -> Result<Self, String> {
+        if !(1..=BATCH_LIMIT).contains(&orders.len()) {
+            return Err(format!("a batch holds 1 to {BATCH_LIMIT} orders"));
+        }
+        let cancels = orders
+            .iter()
+            .filter(|order| matches!(order, OrderCommand::Cancel(_)))
+            .count();
+        if orders
+            .iter()
+            .any(|order| matches!(order, OrderCommand::CancelAll(_)))
+        {
+            return Err("cancel-all cannot be batched; use order cancel-all".into());
+        }
+        if cancels != 0 && cancels != orders.len() {
+            return Err("a batch holds only placements (buy, sell, place) or only cancels".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for (index, order) in orders.iter().enumerate() {
+            order
+                .validate()
+                .map_err(|error| format!("item {}: {}", index + 1, error.message))?;
+            let id = match order {
+                OrderCommand::Buy(p) | OrderCommand::Sell(p) => p.client_order_id.as_ref(),
+                OrderCommand::Place(p) => p.client_order_id.as_ref(),
+                OrderCommand::Cancel(_) | OrderCommand::CancelAll(_) => None,
+            };
+            if let Some(id) = id
+                && !ids.insert(id.as_str())
+            {
+                return Err(format!(
+                    "item {}: client order ID {id} is already used in this batch",
+                    index + 1
+                ));
+            }
+        }
+        Ok(Self(orders))
+    }
+}
+
+impl From<BatchOrders> for Vec<OrderCommand> {
+    fn from(orders: BatchOrders) -> Self {
+        orders.0
+    }
+}
+
+/// Read a batch from a JSON file, or from stdin when the path is `-`.
+fn read_batch(path: &str) -> Result<BatchOrders, String> {
+    let bytes = if path == "-" {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
+    } else {
+        std::fs::read(path)
+    }
+    .map_err(|error| format!("cannot read it: {error}"))?;
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+/// Several orders or cancels sent in one request.
+#[derive(Debug, Args, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchParams {
+    /// Up to 50 orders, each shaped like its command's JSON input, such as {"buy": {...}}:
+    /// all buy, sell, and place items, or all cancel items. The CLI reads a JSON array
+    /// from FILE, or from stdin with -.
+    #[arg(long = "file", value_name = "FILE", value_parser = read_batch)]
+    pub orders: BatchOrders,
+    #[command(flatten)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub write: WriteOptions,
 }

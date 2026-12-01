@@ -109,6 +109,18 @@ impl Client {
         path: &str,
         body: &Value,
     ) -> Result<Fetched<T>, CliError> {
+        let mut items = self.write_batch(path, body).await?;
+        items.pop().expect("one result per submitted item")
+    }
+
+    /// Submit signed items in one request. Returns each item's result in request
+    /// order, or one request-level error. Never retries.
+    pub async fn write_batch<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<Vec<Result<Fetched<T>, CliError>>, CliError> {
+        let submitted = body.as_array().map_or(0, Vec::len);
         let response = self
             .http
             .post(format!("{}{path}", self.write_url))
@@ -119,27 +131,19 @@ impl Client {
         let status = response.status();
         let bytes = response.bytes().await.map_err(transport_error)?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| http_or_invalid(status))?;
-        let envelope = match value {
-            Value::Array(mut items) if items.len() == 1 => items.remove(0),
+        match value {
+            Value::Array(items) if items.len() == submitted => Ok(items
+                .into_iter()
+                .map(|item| write_result(status, item))
+                .collect()),
             // Request-level rejections use a single error envelope instead of a batch.
-            Value::Object(_) if value["status"] == "error" => value,
-            _ => return Err(http_or_invalid(status)),
-        };
-        let envelope: Envelope<T> =
-            serde_json::from_value(envelope).map_err(|_| http_or_invalid(status))?;
-        match envelope.result {
-            ApiResult::Success(data) if status.is_success() => Ok(Fetched {
-                data,
-                freshness: envelope.freshness,
-            }),
-            ApiResult::Success(_) => Err(http_error(status)),
-            ApiResult::Error { code, message } => {
-                let mut error = api_error(status, code, message);
-                if status.is_server_error() {
-                    error.category = Category::Unavailable;
-                }
-                Err(error)
+            Value::Object(_) if value["status"] == "error" => {
+                Err(match write_result::<Value>(status, value) {
+                    Err(error) => error,
+                    Ok(_) => http_or_invalid(status),
+                })
             }
+            _ => Err(http_or_invalid(status)),
         }
     }
 
@@ -201,6 +205,29 @@ impl Client {
             }),
             ApiResult::Success(_) => Err(http_error(status)),
             ApiResult::Error { code, message } => Err(api_error(status, code, message)),
+        }
+    }
+}
+
+/// Decode one write envelope. HTTP 200 means at least one item in the batch succeeded.
+fn write_result<T: DeserializeOwned>(
+    status: StatusCode,
+    envelope: Value,
+) -> Result<Fetched<T>, CliError> {
+    let envelope: Envelope<T> =
+        serde_json::from_value(envelope).map_err(|_| http_or_invalid(status))?;
+    match envelope.result {
+        ApiResult::Success(data) if status.is_success() => Ok(Fetched {
+            data,
+            freshness: envelope.freshness,
+        }),
+        ApiResult::Success(_) => Err(http_error(status)),
+        ApiResult::Error { code, message } => {
+            let mut error = api_error(status, code, message);
+            if status.is_server_error() {
+                error.category = Category::Unavailable;
+            }
+            Err(error)
         }
     }
 }

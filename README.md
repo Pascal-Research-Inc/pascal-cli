@@ -306,6 +306,43 @@ Buys and sells accept `--tif`, `--expires-ts-ms`, `--post-only`, and
 `--client-order-id`. Use `order place` to quote bids and asks directly or to replace
 an order.
 
+### Batches
+
+`order batch` sends up to 50 orders in one request, so they reach the exchange
+together instead of one CLI run at a time:
+
+```sh
+pascal order batch --file ladder.json --dry-run
+pascal order batch --file ladder.json
+```
+
+The file is a JSON array. Each item uses its command's JSON input, which
+`pascal schema order buy` and the other order commands describe:
+
+```json
+[
+  {"buy": {"symbol": "EXAMPLE.ALICE", "outcome": "yes", "price": "0.30", "size": "10"}},
+  {"buy": {"symbol": "EXAMPLE.ALICE", "outcome": "yes", "price": "0.29", "size": "10"}},
+  {"place": {"symbol": "EXAMPLE.ALICE", "side": "ASK", "price": "0.35", "size": "10", "post_only": true}}
+]
+```
+
+A batch holds only placements (`buy`, `sell`, and `place`) or only cancels, because
+the API takes them at separate endpoints; `cancel-all` cannot be batched. `--file -`
+reads stdin and therefore requires `--yes`. Before anything is signed, every item is
+validated, given an owner and a client order ID, and checked against the key; one
+invalid item rejects the whole batch locally. The prompt and `--dry-run` list every
+item.
+
+Each item succeeds or fails on its own. The response is `ok: true` with one entry per
+item, in order, each exactly the response that order would have produced alone, and
+`meta.failed` counts the failures. The exit status is 0 when every item succeeded, 1
+when any failed, and 5 when any item's outcome is unknown; those items carry their
+own `check_command`. If the request as a whole fails, the CLI returns one error, and
+for an unknown outcome `error.details.items` lists each item's parameters and
+`check_command`. After a partial failure, resend only the failed items, never the
+whole batch.
+
 ### Uncertain write outcomes
 
 Writes are never retried or redirected. A timeout, lost acknowledgement, or
@@ -398,7 +435,9 @@ code: `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`.
 `INVALID_RESPONSE` means the API returned data the CLI did not expect, such as a
 missing required field. Invalid arguments exit with status 2 and a structured
 `USAGE` error in JSON mode. A write whose outcome is unknown exits with status 5
-(see [Uncertain write outcomes](#uncertain-write-outcomes)). In table mode, errors are text on stderr; JSON
+(see [Uncertain write outcomes](#uncertain-write-outcomes)). A batch with failed
+items returns `ok: true` and exits with status 1, or 5 when an item's outcome is
+unknown (see [Batches](#batches)). In table mode, errors are text on stderr; JSON
 responses, including failures, use stdout. Help and `--version` are text exceptions.
 
 Requests use Pascal's production API at `https://data.pascal.trade` with a 15-second
@@ -469,7 +508,7 @@ pascal mcp --enable-trading --config /path/to/config.json
 ```
 
 This adds `pascal_order_buy`, `pascal_order_sell`, `pascal_order_place`,
-`pascal_order_cancel`, and
+`pascal_order_batch`, `pascal_order_cancel`, and
 `pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
 to submit these order operations with the configured trading key. The
 server reports the configured public owner in its instructions. Omitted owners
