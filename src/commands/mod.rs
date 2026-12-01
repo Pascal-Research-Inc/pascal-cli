@@ -21,7 +21,7 @@ use crate::cli::{
 };
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
-use crate::params::orders::OrderId;
+use crate::params::orders::{OrderId, UsdAmount};
 use crate::response::{Item, SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
@@ -97,6 +97,7 @@ async fn run_at(
     credentials: Option<&Credentials>,
 ) -> Result<CommandResult, CliError> {
     resolve_defaults(&mut cli.command, credentials, cli.global.config.as_deref())?;
+    check_max_order(&cli.command, None)?;
     let client = || Client::new(read_url, Duration::from_secs(cli.global.timeout.get()));
     match &cli.command {
         Command::Schema(params) => {
@@ -179,6 +180,42 @@ pub fn resolve_defaults(
         }
         if owner.is_none() {
             *owner = default.clone();
+        }
+    }
+    Ok(())
+}
+
+/// Enforce --max-order-usd on every order that can add exposure, including each
+/// batch item. `limit` is the MCP server's; CLI commands carry their own. Runs
+/// before previews, prompts, and signing, so an order over the limit is never sent.
+pub fn check_max_order(command: &Command, limit: Option<&UsdAmount>) -> Result<(), CliError> {
+    let Command::Order(group) = command else {
+        return Ok(());
+    };
+    let own = group
+        .write_options()
+        .and_then(|write| write.max_order_usd.as_ref());
+    let Some(limit) = limit.or(own) else {
+        return Ok(());
+    };
+    let orders: Vec<&OrderCommand> = match group {
+        OrderGroup::Write(order) => vec![order],
+        OrderGroup::Batch(batch) => batch.orders.iter().collect(),
+        OrderGroup::Read(_) => return Ok(()),
+    };
+    let batch = orders.len() > 1;
+    for (index, order) in orders.into_iter().enumerate() {
+        let placement = match order {
+            OrderCommand::Place(params) => Some(params.clone()),
+            _ => order.exchange_order(),
+        };
+        if let Some(placement) = placement {
+            placement.check_limit(limit).map_err(|mut error| {
+                if batch {
+                    error.message = format!("item {}: {}", index + 1, error.message);
+                }
+                error
+            })?;
         }
     }
     Ok(())

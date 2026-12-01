@@ -30,6 +30,11 @@ text_param!(
     Price,
     parse_price
 );
+text_param!(
+    #[schemars(extend("pattern" = r"^[0-9]{1,12}(\.[0-9]{1,6})?$"))]
+    UsdAmount,
+    parse_usd_amount
+);
 
 fn parse_id(value: &str) -> Result<String, String> {
     if value.len() <= 20
@@ -68,8 +73,31 @@ fn parse_price(value: &str) -> Result<String, String> {
     Ok(usd(micro))
 }
 
-fn usd(micro: u64) -> String {
+fn usd(micro: impl Into<u128>) -> String {
+    let micro = micro.into();
     format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000)
+}
+
+fn parse_usd_amount(value: &str) -> Result<String, String> {
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    let digits = |text: &str| text.bytes().all(|c| c.is_ascii_digit());
+    if whole.is_empty()
+        || whole.len() > 12
+        || fraction.len() > 6
+        || (value.contains('.') && fraction.is_empty())
+        || !digits(whole)
+        || !digits(fraction)
+    {
+        return Err(
+            "expected a USD amount with at most six decimal places, such as 50 or 12.5".into(),
+        );
+    }
+    let micro = whole.parse::<u128>().expect("digits") * 1_000_000
+        + format!("{fraction:0<6}").parse::<u128>().expect("digits");
+    if micro == 0 {
+        return Err("the amount must be greater than zero".into());
+    }
+    Ok(usd(micro))
 }
 
 impl OrderId {
@@ -100,6 +128,12 @@ impl Contracts {
         self.0.parse().expect("validated contracts")
     }
 }
+impl UsdAmount {
+    pub fn micro(&self) -> u128 {
+        self.0.replace('.', "").parse().expect("six decimal amount")
+    }
+}
+
 impl Price {
     pub fn micro_usd(&self) -> u64 {
         self.0.replace('.', "").parse().expect("six decimal price")
@@ -148,6 +182,10 @@ pub struct WriteOptions {
     /// Preview locally without loading credentials, signing, or submitting.
     #[arg(long)]
     pub dry_run: bool,
+    /// Reject an order that could lock more collateral than this many USD; reduce-only
+    /// orders and cancels are exempt. Enforced by this CLI, not the exchange.
+    #[arg(long, env = "PASCAL_CLI_MAX_ORDER_USD")]
+    pub max_order_usd: Option<UsdAmount>,
 }
 
 #[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
@@ -217,6 +255,33 @@ pub struct PlaceParams {
 }
 
 impl PlaceParams {
+    /// Collateral in millionths of a USD this order can lock if it fully fills:
+    /// size times price for a bid, size times 1 minus price for an ask. Fees excluded.
+    pub fn collateral_micro(&self) -> u128 {
+        let price = self.price.micro_usd();
+        let per_contract = match self.side {
+            Side::Bid => price,
+            Side::Ask => 1_000_000 - price,
+        };
+        u128::from(self.size.value()) * u128::from(per_contract)
+    }
+
+    /// The --max-order-usd check. Reduce-only orders can only shrink a position.
+    pub fn check_limit(&self, limit: &UsdAmount) -> Result<(), CliError> {
+        let collateral = self.collateral_micro();
+        if self.reduce_only || collateral <= limit.micro() {
+            return Ok(());
+        }
+        Err(CliError::new(
+            Category::Validation,
+            "MAX_ORDER_USD_EXCEEDED",
+            format!(
+                "this order could lock {} USD of collateral, above the --max-order-usd limit of {limit} USD",
+                usd(collateral)
+            ),
+        ))
+    }
+
     pub fn validate(&self) -> Result<(), CliError> {
         if [&self.client_order_id, &self.replace_client_order_id]
             .into_iter()

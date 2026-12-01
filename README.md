@@ -315,6 +315,27 @@ Buys and sells accept `--tif`, `--expires-ts-ms`, `--post-only`, and
 `--client-order-id`. Use `order place` to quote bids and asks directly or to replace
 an order.
 
+### Order size limit
+
+`--max-order-usd X`, or `PASCAL_CLI_MAX_ORDER_USD`, rejects any buy, sell, place, or
+batch item that could lock more than X USD of collateral, before anything is signed:
+
+```sh
+pascal order buy EXAMPLE.ALICE --outcome yes --price 0.60 --size 100 --max-order-usd 50
+```
+
+An order locks size × price for a bid and size × (1 - price) for an ask, so a buy
+always locks size × the price of the outcome bought; fees are not included.
+Reduce-only orders, including every sell, and cancels are never limited, so the limit
+cannot block closing a position. Over the limit, the order fails with
+`MAX_ORDER_USD_EXCEEDED` and exit status 1.
+
+The limit is enforced by this CLI, not the exchange: anyone with the trading key can
+bypass it by calling the API directly. The exchange's own limit is collateral, since
+positions are fully collateralized, so fund a trading account with only what it may
+risk. For agents, set the limit on the MCP server (see [MCP](#mcp)), where tool calls
+cannot change it.
+
 ### Batches
 
 `order batch` sends up to 50 orders in one request, so they reach the exchange
@@ -514,14 +535,16 @@ Closing stdin stops the server. MCP does not modify configuration files.
 To authorize trading tools, explicitly start the server with:
 
 ```sh
-pascal mcp --enable-trading --config /path/to/config.json
+pascal mcp --enable-trading --max-order-usd 50 --config /path/to/config.json
 ```
 
 This adds `pascal_order_buy`, `pascal_order_sell`, `pascal_order_place`,
 `pascal_order_batch`, `pascal_order_cancel`, and
 `pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
 to submit these order operations with the configured trading key. The
-server reports the configured public owner in its instructions. Omitted owners
+server reports the configured public owner, and any `--max-order-usd` limit, in its
+instructions. The limit applies to every order tool call, including batch items, and
+tool calls cannot change it. Omitted owners
 default to that account; an explicit order owner must match it. Trading tools are
 marked as mutating and require no terminal confirmation. Every order call must
 include `"acknowledged": true`, the MCP

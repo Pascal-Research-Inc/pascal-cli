@@ -188,8 +188,9 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
         for arg in command["args"].as_array().expect("arguments") {
             let id = arg["id"].as_str().expect("argument id");
             assert!(described(arg), "{name} argument {id} needs a description");
-            // Order confirmation flags are CLI-only; MCP uses acknowledged instead.
-            let cli_only = trading && matches!(id, "yes" | "dry_run");
+            // Order write controls are CLI-only: MCP uses acknowledged, and its
+            // operator sets the order limit when starting the server.
+            let cli_only = trading && matches!(id, "yes" | "dry_run" | "max_order_usd");
             assert!(
                 cli_only || command["input"]["properties"].get(id).is_some(),
                 "{id} must be described by the input schema"

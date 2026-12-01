@@ -37,6 +37,7 @@ async fn main() -> ExitCode {
         return match pascal_cli::mcp::run(
             std::time::Duration::from_secs(cli.global.timeout.get()),
             params.enable_trading,
+            params.max_order_usd.clone(),
             cli.global.config.as_deref(),
         )
         .await
@@ -94,6 +95,7 @@ fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
     let config = cli.global.config.as_deref();
     let credentials = Credentials::load(config)?;
     commands::resolve_defaults(&mut cli.command, Some(&credentials), config)?;
+    commands::check_max_order(&cli.command, None)?;
     if let cli::Command::Order(order) = &cli.command {
         authorize(order, &credentials.identity())?;
     }

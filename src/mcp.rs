@@ -20,6 +20,7 @@ use crate::commands::{self, schema};
 use crate::credentials::Credentials;
 use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
+use crate::params::orders::UsdAmount;
 use crate::response::Failure;
 
 pub struct Server {
@@ -27,6 +28,7 @@ pub struct Server {
     tools: Vec<(Tool, String)>,
     credentials: Option<Credentials>,
     config: Option<PathBuf>,
+    max_order_usd: Option<UsdAmount>,
 }
 
 impl Server {
@@ -41,6 +43,12 @@ impl Server {
 
     pub fn with_config(mut self, config: Option<&Path>) -> Self {
         self.config = config.map(Path::to_path_buf);
+        self
+    }
+
+    /// Set by the operator at startup; tool calls cannot raise it.
+    pub fn with_max_order_usd(mut self, limit: Option<UsdAmount>) -> Self {
+        self.max_order_usd = limit;
         self
     }
 
@@ -89,6 +97,7 @@ impl Server {
             tools,
             credentials,
             config: None,
+            max_order_usd: None,
         }
     }
 
@@ -115,11 +124,15 @@ impl Server {
             match serde_json::from_value::<Command>(input) {
                 Ok(mut command) => {
                     let credentials = self.credentials.as_ref();
-                    match commands::resolve_defaults(
+                    let ready = commands::resolve_defaults(
                         &mut command,
                         credentials,
                         self.config.as_deref(),
-                    ) {
+                    )
+                    .and_then(|()| {
+                        commands::check_max_order(&command, self.max_order_usd.as_ref())
+                    });
+                    match ready {
                         Ok(()) => commands::execute(&self.client, &mut command, credentials).await,
                         Err(error) => Err(error),
                     }
@@ -151,8 +164,14 @@ fn is_order_write(command: &str) -> bool {
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
+        let limit = match &self.max_order_usd {
+            Some(limit) => format!(
+                " Orders that could lock more than {limit} USD of collateral are rejected before signing; reduce-only orders and cancels are not limited."
+            ),
+            None => String::new(),
+        };
         let instructions = match &self.credentials {
-            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator. Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; before another write, call pascal_order_status (or pascal_order_list after cancel-all) with the arguments in error.details.check_command. A not_found status does not prove rejection. Results match CLI JSON. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor.", credentials.owner),
+            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator.{limit} Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; before another write, call pascal_order_status (or pascal_order_list after cancel-all) with the arguments in error.details.check_command. A not_found status does not prove rejection. Results match CLI JSON. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor.", credentials.owner),
             None => "Public Pascal reads only. Omitted owners default to the configured account. Results match CLI JSON, including freshness metadata. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
         };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -197,6 +216,7 @@ impl ServerHandler for Server {
 pub async fn run(
     timeout: Duration,
     enable_trading: bool,
+    max_order_usd: Option<UsdAmount>,
     config: Option<&std::path::Path>,
 ) -> Result<(), CliError> {
     let client = Client::new(READ_URL, timeout)?;
@@ -205,7 +225,8 @@ pub async fn run(
     } else {
         Server::new(client)
     }
-    .with_config(config);
+    .with_config(config)
+    .with_max_order_usd(max_order_usd);
     let service = server
         .serve(rmcp::transport::stdio())
         .await

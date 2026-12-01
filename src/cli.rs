@@ -20,7 +20,7 @@ use crate::params::history::{
 };
 use crate::params::orders::{
     BatchParams, CancelAllParams, CancelParams, OrderId, OrderListParams, OrderStatusParams,
-    OutcomeParams, PlaceParams, WriteOptions,
+    OutcomeParams, PlaceParams, UsdAmount, WriteOptions,
 };
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -133,6 +133,10 @@ pub struct McpParams {
     #[arg(long)]
     #[serde(default)]
     pub enable_trading: bool,
+    /// Reject order tool calls that could lock more collateral than this many USD;
+    /// reduce-only orders and cancels are exempt. Tool calls cannot change it.
+    #[arg(long, env = "PASCAL_CLI_MAX_ORDER_USD")]
+    pub max_order_usd: Option<UsdAmount>,
 }
 
 /// The `order` commands: signed writes, then public reads that check orders.
