@@ -13,6 +13,19 @@ prints a short guide to calling the CLI, units, Yes and No orders, the safe trad
 loop, and recovery; it is built into the binary, so it always matches the installed
 version.
 
+For Claude Code or Codex, install the `pascal` skill, for reading markets and
+trading, and the `pascal-setup` skill, for first-time setup, so the agent finds the
+CLI on its own:
+
+```sh
+pascal agent install --target claude              # ~/.claude/skills
+pascal agent install --target codex               # ~/.agents/skills
+pascal agent install --target codex --scope project   # .agents/skills here
+```
+
+Run it again after upgrading. It updates the copies it installed, leaves files you
+have edited alone unless you pass `--force`, and reports what it did for each skill.
+
 ## Installation
 
 ### Binary download

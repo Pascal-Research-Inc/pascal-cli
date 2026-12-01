@@ -6,14 +6,19 @@ use std::path::Path;
 use std::process::Command;
 
 use clap::CommandFactory;
-use pascal_cli::{agent::CONTEXT, cli::Cli, commands::schema, params::SchemaParams};
+use pascal_cli::{
+    agent::{CONTEXT, SKILLS},
+    cli::Cli,
+    commands::schema,
+    params::SchemaParams,
+};
 
 /// Public API error codes the guide names that the CLI only passes through.
 const API_CODES: [&str; 2] = ["INVALID_PRICE", "RESTING_ORDER_LIMIT_EXCEEDED"];
 
-/// Inline code spans: the text between pairs of backticks.
-fn spans() -> Vec<&'static str> {
-    CONTEXT.split('`').skip(1).step_by(2).collect()
+/// Code: the text between pairs of backticks, including fenced blocks.
+fn spans(text: &str) -> Vec<&str> {
+    text.split('`').skip(1).step_by(2).collect()
 }
 
 fn longs(command: &clap::Command, out: &mut BTreeSet<String>) {
@@ -55,7 +60,7 @@ fn the_guide_prints_as_text_whatever_the_output_format() {
 }
 
 #[test]
-fn every_command_flag_tool_and_code_in_the_guide_exists() {
+fn every_command_flag_tool_and_code_in_the_guide_and_skills_exists() {
     let mut root = Cli::command();
     root.build();
     let mut flags = BTreeSet::new();
@@ -73,48 +78,82 @@ fn every_command_flag_tool_and_code_in_the_guide_exists() {
         &mut code,
     );
 
-    let mut checked = 0;
-    for span in spans() {
-        let words: Vec<&str> = span.split_whitespace().collect();
-        // Command paths: follow subcommands until a leaf, which takes the rest as arguments.
-        if words.first() == Some(&"pascal") && words.len() > 1 {
-            let mut command = &root;
-            for word in &words[1..] {
-                if !command.has_subcommands() {
-                    break;
+    let documents = std::iter::once(("context", CONTEXT)).chain(SKILLS);
+    for (document, text) in documents {
+        let mut checked = 0;
+        // Inline spans and fenced blocks, one line at a time.
+        for line in spans(text).into_iter().flat_map(str::lines) {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            // Command paths: follow subcommands until a leaf, which takes the rest as arguments.
+            if words.first() == Some(&"pascal") && words.len() > 1 {
+                let mut command = &root;
+                for word in &words[1..] {
+                    if !command.has_subcommands() {
+                        break;
+                    }
+                    command = command
+                        .find_subcommand(word)
+                        .unwrap_or_else(|| panic!("{document}: `{line}`: no command `{word}`"));
                 }
-                command = command
-                    .find_subcommand(word)
-                    .unwrap_or_else(|| panic!("`{span}`: no command `{word}`"));
-            }
-            assert!(
-                !command.has_subcommands(),
-                "`{span}` names a group, not a command"
-            );
-            checked += 1;
-        }
-        for word in &words {
-            if let Some(flag) = word.strip_prefix("--") {
-                assert!(flags.contains(flag), "`{span}`: no flag --{flag}");
-                checked += 1;
-            }
-            if word.starts_with("pascal_") {
-                assert!(tools.contains(*word), "no MCP tool {word}");
-                checked += 1;
-            }
-            let constant = word.len() > 3
-                && word.contains('_')
-                && word
-                    .bytes()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
-            if constant {
                 assert!(
-                    code.contains(&format!("\"{word}\"")) || API_CODES.contains(word),
-                    "{word} is neither a CLI code or variable nor a listed API code"
+                    !command.has_subcommands(),
+                    "{document}: `{line}` names a group, not a command"
                 );
                 checked += 1;
             }
+            for word in words.iter().map(|w| w.split('=').next().unwrap_or(w)) {
+                if let Some(flag) = word.strip_prefix("--") {
+                    assert!(
+                        flags.contains(flag),
+                        "{document}: `{line}`: no flag --{flag}"
+                    );
+                    checked += 1;
+                }
+                if word.starts_with("pascal_") {
+                    assert!(tools.contains(word), "{document}: no MCP tool {word}");
+                    checked += 1;
+                }
+                let constant = word.len() > 3
+                    && word.contains('_')
+                    && word
+                        .bytes()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
+                if constant {
+                    assert!(
+                        code.contains(&format!("\"{word}\"")) || API_CODES.contains(&word),
+                        "{document}: {word} is neither a CLI code or variable nor a listed API code"
+                    );
+                    checked += 1;
+                }
+            }
         }
+        assert!(checked > 10, "{document}: its code spans were not found");
     }
-    assert!(checked > 40, "the guide's code spans were not found");
+}
+
+#[test]
+fn skills_have_valid_front_matter() {
+    for (name, text) in SKILLS {
+        let front = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .map(|(front, _)| front)
+            .unwrap_or_else(|| panic!("{name}: no front matter"));
+        let field = |key: &str| {
+            front
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{key}: ")))
+                .unwrap_or_else(|| panic!("{name}: no {key}"))
+        };
+        // The Agent Skills format: a lowercase name matching the folder, and a
+        // description of at most 1,024 characters that says when to use the skill.
+        assert_eq!(field("name"), name);
+        assert!(name.len() <= 64 && name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'));
+        let description = field("description");
+        assert!(
+            !description.is_empty() && description.len() <= 1024,
+            "{name}"
+        );
+        assert!(description.contains("Use "), "{name}: say when to use it");
+    }
 }

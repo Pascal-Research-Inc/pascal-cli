@@ -148,7 +148,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     fn leaves(command: &clap::Command, prefix: &str, out: &mut BTreeSet<String>) {
         for sub in command
             .get_subcommands()
-            .filter(|sub| !matches!(sub.get_name(), "help" | "mcp" | "agent"))
+            .filter(|sub| !matches!(sub.get_name(), "help" | "mcp" | "context"))
         {
             let name = format!("{prefix}{}", sub.get_name());
             if sub.has_subcommands() {
@@ -197,7 +197,10 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
             );
         }
         assert_eq!(command["streaming"], name.starts_with("watch "));
-        assert_eq!(command["read_only"], !trading && name != "auth configure");
+        assert_eq!(
+            command["read_only"],
+            !trading && !matches!(name, "auth configure" | "agent install")
+        );
         assert_eq!(
             command["auth_required"],
             trading || matches!(name, "auth status" | "auth check")

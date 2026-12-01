@@ -11,6 +11,7 @@ use serde_json::Value;
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand, ValueEnum};
 
+use crate::agent::InstallParams;
 use crate::credentials::ConfigureParams;
 use crate::error::CliError;
 use crate::output::OutputFormat;
@@ -140,6 +141,11 @@ pub enum AgentCommand {
     /// Print the guide for AI agents: how to call the CLI, units, the Yes/No
     /// mapping, the safe trading loop, and recovery. Always plain text.
     Context,
+    /// Install the pascal and pascal-setup skills for Claude Code or Codex
+    #[command(after_help = "Examples:
+  pascal agent install --target claude
+  pascal agent install --target codex --scope project")]
+    Install(InstallParams),
 }
 
 #[derive(Debug, clap::Args, Deserialize)]

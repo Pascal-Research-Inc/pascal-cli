@@ -102,6 +102,21 @@ pub fn write_success(
                 CommandResult::OrderStatus(r) => orders::status(&r.data),
                 CommandResult::OrderBatch(r) => orders::batch(&r.data),
                 CommandResult::Doctor(r) => doctor(&r.data),
+                CommandResult::AgentInstall(r) => table(
+                    &["SKILL", "ACTION", "PATH"],
+                    &r.data
+                        .skills
+                        .iter()
+                        .map(|s| {
+                            let action = serde_json::to_value(s.action).expect("action");
+                            vec![
+                                s.name.clone(),
+                                action.as_str().unwrap_or_default().replace('_', " "),
+                                s.path.clone(),
+                            ]
+                        })
+                        .collect::<Vec<_>>(),
+                ),
                 CommandResult::OrderBatchPreview(r) => {
                     serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
                 }
