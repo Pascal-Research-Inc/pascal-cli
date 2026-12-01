@@ -89,7 +89,7 @@ fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
         return Ok(None);
     }
     command.validate()?;
-    let credentials = Credentials::load(&credentials::config_path(cli.global.config.as_deref())?)?;
+    let credentials = Credentials::load(cli.global.config.as_deref())?;
     if command
         .owner()
         .is_some_and(|owner| owner.as_str() != credentials.owner.as_str())

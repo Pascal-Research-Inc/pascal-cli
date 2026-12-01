@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::commands::CommandResult;
+use crate::credentials::Source;
 use crate::error::CliError;
 use crate::response::Failure;
 
@@ -73,6 +74,14 @@ pub fn write_success(
                 CommandResult::Identity(r) => details(&[
                     ("Owner", r.data.owner.to_string()),
                     ("Signer", r.data.signer.clone()),
+                    (
+                        "Source",
+                        match r.data.source {
+                            Source::Environment => "environment variables",
+                            Source::ConfigFile => "configuration file",
+                        }
+                        .into(),
+                    ),
                 ]),
                 CommandResult::AuthCheck(r) => details(&[
                     ("Owner", r.data.owner.to_string()),

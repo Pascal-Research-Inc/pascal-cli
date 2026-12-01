@@ -1,24 +1,28 @@
 //! Configuration reads the trading key from stdin and never prints it.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output, Stdio},
 };
 
-use pascal_cli::credentials::Credentials;
+use pascal_cli::credentials::{Credentials, KEY_ENV, OWNER_ENV, Source};
 
 const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
+const OTHER: &str = "11111111111111111111111111111111";
 const SIGNER: &str = "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1";
 
-fn call(config: &Path, args: &[&str], stdin: &str) -> Output {
+/// Runs the CLI with no inherited credential variables, so only `env` applies.
+fn pascal(args: &[&str], env: &[(&str, &str)], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_pascal"))
         .args(args)
-        .arg("--config")
-        .arg(config)
         .args(["-o", "json"])
+        .env_remove(OWNER_ENV)
+        .env_remove(KEY_ENV)
+        .env_remove("PASCAL_CLI_CONFIG")
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -33,6 +37,11 @@ fn call(config: &Path, args: &[&str], stdin: &str) -> Output {
     child.wait_with_output().expect("CLI output")
 }
 
+fn call(config: &Path, args: &[&str], stdin: &str) -> Output {
+    let config = config.to_str().expect("path");
+    pascal(&[args, &["--config", config]].concat(), &[], stdin)
+}
+
 fn configure(config: &Path, owner: &str, seed: u8) -> Output {
     call(
         config,
@@ -41,27 +50,49 @@ fn configure(config: &Path, owner: &str, seed: u8) -> Output {
     )
 }
 
-fn key_path(config: &Path) -> PathBuf {
-    let stored: Value = serde_json::from_slice(&fs::read(config).expect("config")).expect("JSON");
-    PathBuf::from(stored["key_file"].as_str().expect("key path"))
+fn json(output: &Output) -> Value {
+    assert!(output.stderr.is_empty(), "{output:?}");
+    serde_json::from_slice(&output.stdout).expect("JSON")
+}
+
+fn signer(owner: &str, seed: u8) -> String {
+    Credentials::from_bytes(
+        owner.parse().expect("owner"),
+        &[seed; 32],
+        Source::ConfigFile,
+    )
+    .expect("synthetic key")
+    .identity()
+    .signer
 }
 
 fn assert_signer(config: &Path, owner: &str, seed: u8) {
-    let expected = Credentials::from_bytes(owner.parse().expect("owner"), &[seed; 32])
-        .expect("synthetic key")
-        .identity();
-    let actual = Credentials::load(config)
+    let actual = Credentials::load(Some(config))
         .expect("complete configuration")
         .identity();
     assert_eq!(actual.owner.as_str(), owner);
-    assert_eq!(actual.signer, expected.signer);
+    assert_eq!(actual.signer, signer(owner, seed));
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .expect("directory")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .into_string()
+                .expect("name")
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 #[test]
 fn configure_accepts_web_app_keys_on_stdin_and_never_exposes_them() {
-    let dir = std::env::temp_dir().join(format!("pascal-credentials-test-{}", std::process::id()));
-    fs::create_dir(&dir).expect("directory");
-    let config = dir.join("config.json");
+    let dir = tempfile::tempdir().expect("directory");
+    let config = dir.path().join("config.json");
     let run = |args: &[&str], stdin: &str| call(&config, args, stdin);
     let configure = |secret: &str| run(&["auth", "configure", OWNER], secret);
 
@@ -79,66 +110,46 @@ fn configure_accepts_web_app_keys_on_stdin_and_never_exposes_them() {
         serde_json::to_string(&seed).expect("JSON seed"),
     ] {
         let configured = configure(&secret);
-        assert!(configured.status.success() && configured.stderr.is_empty());
-        let value: Value = serde_json::from_slice(&configured.stdout).expect("identity");
+        assert!(configured.status.success());
         assert_eq!(
-            value["data"],
-            serde_json::json!({"owner": OWNER, "signer": SIGNER})
+            json(&configured)["data"],
+            json!({"owner": OWNER, "signer": SIGNER, "source": "config_file"})
         );
         assert!(!String::from_utf8_lossy(&configured.stdout).contains(secret.trim()));
     }
 
+    // One private file holds the identity; reconfiguring leaves nothing else behind.
+    assert_eq!(files(dir.path()), ["config.json"]);
     let stored: Value =
         serde_json::from_slice(&fs::read(&config).expect("configuration")).expect("JSON");
-    assert_eq!(stored.as_object().expect("config").len(), 2);
-    let mut key = key_path(&config);
-    assert!(
-        key.is_absolute()
-            && key
-                .file_name()
-                .expect("name")
-                .to_string_lossy()
-                .starts_with("config.json.trading-key-")
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for file in [&config, &key] {
-            let mode = fs::metadata(file).expect("metadata").permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-    }
+    let keys: Vec<_> = stored.as_object().expect("config").keys().collect();
+    assert_eq!(keys, ["owner", "trading_private_key"]);
     let status = run(&["auth", "status"], "");
-    assert!(status.status.success() && status.stderr.is_empty());
-    let value: Value = serde_json::from_slice(&status.stdout).expect("identity");
-    assert_eq!(value["data"]["signer"], SIGNER);
+    assert!(status.status.success());
+    assert_eq!(json(&status)["data"]["signer"], SIGNER);
+    assert_eq!(json(&status)["data"]["source"], "config_file");
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).expect("permissions");
-        assert!(!run(&["auth", "status"], "").status.success());
-        // Reconfiguration creates a new private file without modifying the old one.
-        fs::set_permissions(&config, fs::Permissions::from_mode(0o644))
-            .expect("config permissions");
-        assert!(configure(&"08".repeat(32)).status.success());
-        let replacement = key_path(&config);
-        assert_ne!(replacement, key);
-        key = replacement;
-        let mode = fs::metadata(&key).expect("metadata").permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(
-            fs::metadata(&config)
-                .expect("config metadata")
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
+        let mode = |path: &Path| fs::metadata(path).expect("metadata").permissions().mode();
+        assert_eq!(mode(&config) & 0o777, 0o600);
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).expect("permissions");
+        let readable = run(&["auth", "status"], "");
+        assert!(!readable.status.success());
+        assert!(
+            json(&readable)["error"]["message"]
+                .as_str()
+                .expect("message")
+                .contains("chmod 600")
         );
+        // Reconfiguration replaces the file with a new private one.
+        assert!(configure(&"08".repeat(32)).status.success());
+        assert_eq!(mode(&config) & 0o777, 0o600);
     }
 
     // Invalid or wallet keys fail without echoing input or replacing the stored key.
-    let before = fs::read(&key).expect("key");
+    let before = fs::read(&config).expect("config");
     let wallet = {
         let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[9; 32]).expect("pair");
         bs58::encode(ring::signature::KeyPair::public_key(&pair).as_ref()).into_string()
@@ -149,13 +160,12 @@ fn configure_accepts_web_app_keys_on_stdin_and_never_exposes_them() {
         (vec!["auth", "configure", wallet.as_str()], &"09".repeat(32)),
     ] {
         let rejected = run(&args, secret);
-        assert!(!rejected.status.success() && rejected.stderr.is_empty());
-        let error: Value = serde_json::from_slice(&rejected.stdout).expect("failure");
-        assert_eq!(error["error"]["code"], "CREDENTIALS");
+        assert!(!rejected.status.success());
+        assert_eq!(json(&rejected)["error"]["code"], "CREDENTIALS");
         assert!(!String::from_utf8_lossy(&rejected.stdout).contains("DO_NOT_ECHO"));
     }
-    assert_eq!(fs::read(&key).expect("key"), before);
-    fs::remove_dir_all(dir).expect("remove test files");
+    assert_eq!(fs::read(&config).expect("config"), before);
+    assert_eq!(files(dir.path()), ["config.json"]);
 }
 
 #[test]
@@ -165,9 +175,7 @@ fn configurations_in_one_directory_keep_independent_signers() {
     let b = dir.path().join("b.json");
     assert!(configure(&a, OWNER, 8).status.success());
     let original = fs::read(&a).expect("original config");
-    let original_key = key_path(&a);
     assert!(configure(&b, OWNER, 9).status.success());
-    assert_ne!(key_path(&a), key_path(&b));
     assert_eq!(fs::read(&a).expect("a"), original);
     assert_signer(&a, OWNER, 8);
     assert_signer(&b, OWNER, 9);
@@ -181,46 +189,119 @@ fn configurations_in_one_directory_keep_independent_signers() {
         snapshot, original,
         "replacement does not truncate the old file"
     );
-    assert_ne!(key_path(&a), original_key);
     assert_signer(&a, OWNER, 10);
     assert_signer(&b, OWNER, 9);
-    assert!(original_key.is_file(), "old readers retain their key file");
+    assert_eq!(files(dir.path()), ["a.json", "b.json"]);
 }
 
 #[test]
-fn failed_replacement_and_legacy_migration_leave_shared_keys_untouched() {
+fn older_configurations_are_replaced_and_failed_writes_leave_nothing_behind() {
     let dir = tempfile::tempdir().expect("directory");
-    let a = dir.path().join("a.json");
-    let b = dir.path().join("b.json");
-    assert!(configure(&a, OWNER, 8).status.success());
-    let legacy_key = dir.path().join("trading-key");
-    fs::rename(key_path(&a), &legacy_key).expect("legacy key");
-    let legacy = serde_json::json!({"owner":OWNER,"key_file":legacy_key});
-    fs::write(&a, legacy.to_string()).expect("legacy config");
-    let before_config = fs::read(&a).expect("config");
-    let before_key = fs::read(&legacy_key).expect("key");
-    fs::create_dir(&b).expect("prevent config replacement");
-    let failure = configure(&b, OWNER, 9);
-    assert!(!failure.status.success());
-    assert_eq!(fs::read(&a).expect("config"), before_config);
-    assert_eq!(fs::read(&legacy_key).expect("legacy key"), before_key);
-    assert_signer(&a, OWNER, 8);
+    let config = dir.path().join("config.json");
+    let key_file = dir.path().join("config.json.trading-key-older");
+    fs::write(&key_file, "older key").expect("older key file");
+    let older = json!({"owner":OWNER,"key_file":key_file}).to_string();
+    fs::write(&config, &older).expect("older config");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).expect("permissions");
+    }
+    let status = call(&config, &["auth", "status"], "");
+    assert!(!status.status.success());
     assert_eq!(
-        fs::read_dir(dir.path()).expect("directory").count(),
-        3,
+        json(&status)["error"]["message"],
+        "invalid configuration file; run `pascal auth configure` again"
+    );
+    assert!(configure(&config, OWNER, 8).status.success());
+    assert_signer(&config, OWNER, 8);
+    // Files the CLI did not create are never deleted.
+    assert_eq!(fs::read(&key_file).expect("older key"), b"older key");
+
+    let blocked = dir.path().join("blocked.json");
+    fs::create_dir(&blocked).expect("prevent config replacement");
+    assert!(!configure(&blocked, OWNER, 9).status.success());
+    assert_eq!(
+        files(dir.path()),
+        [
+            "blocked.json",
+            "config.json",
+            "config.json.trading-key-older"
+        ],
         "failed writes remove staged files"
     );
-    fs::remove_dir(&b).expect("remove blocked destination");
-    fs::write(&b, legacy.to_string()).expect("second legacy config");
-    assert!(configure(&b, OWNER, 9).status.success());
-    assert_eq!(fs::read(&legacy_key).expect("legacy key"), before_key);
-    assert_signer(&a, OWNER, 8);
-    assert_signer(&b, OWNER, 9);
-    assert!(!configure(&legacy_key, OWNER, 10).status.success());
+}
+
+#[test]
+fn environment_credentials_replace_the_default_file_only() {
+    let root = tempfile::tempdir().expect("directory");
+    let xdg = root.path().to_str().expect("path");
+    let default = root.path().join("pascal/config.json");
+    assert!(configure(&default, OWNER, 8).status.success());
+    let key = "09".repeat(32);
+    let both = [
+        ("XDG_CONFIG_HOME", xdg),
+        (OWNER_ENV, OTHER),
+        (KEY_ENV, key.as_str()),
+    ];
+    let status = |env: &[(&str, &str)], args: &[&str]| {
+        pascal(&[&["auth", "status"], args].concat(), env, "")
+    };
+
+    // Both variables replace the default file.
+    let output = status(&both, &[]);
+    assert!(output.status.success());
     assert_eq!(
-        fs::read(&legacy_key).expect("reserved legacy key"),
-        before_key
+        json(&output)["data"],
+        json!({"owner": OTHER, "signer": signer(OTHER, 9), "source": "environment"})
     );
+    assert!(!String::from_utf8_lossy(&output.stdout).contains(&key));
+    let preview = pascal(
+        &["order", "cancel", "--client-order-id", "42", "--dry-run"],
+        &both,
+        "",
+    );
+    assert_eq!(
+        json(&preview)["data"]["operation"]["cancel"]["owner"],
+        OTHER,
+        "the variables also set the default owner"
+    );
+
+    // A named configuration file wins over the variables.
+    let named = default.to_str().expect("path");
+    for (env, args) in [
+        (vec![("PASCAL_CLI_CONFIG", named)], vec![]),
+        (vec![], vec!["--config", named]),
+    ] {
+        let output = status(&[&both[..], &env].concat(), &args);
+        assert_eq!(json(&output)["data"]["source"], "config_file");
+        assert_eq!(json(&output)["data"]["owner"], OWNER);
+    }
+
+    // Neither variable, or empty values, fall back to the default file.
+    let output = status(&[both[0], (OWNER_ENV, ""), (KEY_ENV, "")], &[]);
+    assert_eq!(json(&output)["data"]["source"], "config_file");
+
+    // One variable alone is an error, never a mix of sources.
+    for single in [both[1], both[2]] {
+        let output = status(&[both[0], single], &[]);
+        assert!(!output.status.success());
+        let error = &json(&output)["error"];
+        assert_eq!(error["code"], "CREDENTIALS");
+        assert_eq!(
+            error["message"],
+            "set both PASCAL_OWNER_PUBLIC_KEY and PASCAL_TRADING_PRIVATE_KEY, or neither"
+        );
+    }
+
+    // An invalid key names its variable without echoing the value.
+    let output = status(
+        &[both[0], both[1], (KEY_ENV, "DO_NOT_ECHO_THIS_SECRET")],
+        &[],
+    );
+    assert!(!output.status.success());
+    let message = json(&output)["error"]["message"].to_string();
+    assert!(message.contains(KEY_ENV) && !message.contains("DO_NOT_ECHO"));
 }
 
 #[test]
@@ -231,16 +312,8 @@ fn concurrent_readers_see_complete_owner_and_signer_pairs_during_reconfiguration
     };
     let dir = tempfile::tempdir().expect("directory");
     let config = dir.path().join("config.json");
-    let other = "11111111111111111111111111111111";
     assert!(configure(&config, OWNER, 8).status.success());
-    let expected = [
-        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32])
-            .expect("key")
-            .identity(),
-        Credentials::from_bytes(other.parse().expect("owner"), &[9; 32])
-            .expect("key")
-            .identity(),
-    ];
+    let expected = [(OWNER, signer(OWNER, 8)), (OTHER, signer(OTHER, 9))];
     let stop = Arc::new(AtomicBool::new(false));
     let reader = {
         let config = config.clone();
@@ -248,15 +321,12 @@ fn concurrent_readers_see_complete_owner_and_signer_pairs_during_reconfiguration
         std::thread::spawn(move || {
             let mut reads = 0;
             while !stop.load(Ordering::Relaxed) {
-                let identity = Credentials::load(&config)
+                let identity = Credentials::load(Some(&config))
                     .expect("atomic configuration")
                     .identity();
-                assert!(
-                    expected
-                        .iter()
-                        .any(|pair| pair.owner.as_str() == identity.owner.as_str()
-                            && pair.signer == identity.signer)
-                );
+                assert!(expected.iter().any(|(owner, signer)| {
+                    identity.owner.as_str() == *owner && identity.signer == *signer
+                }));
                 reads += 1;
                 std::thread::yield_now();
             }
@@ -265,7 +335,7 @@ fn concurrent_readers_see_complete_owner_and_signer_pairs_during_reconfiguration
     };
     let results: Vec<_> = (0..12)
         .map(|i| {
-            let (owner, seed) = if i % 2 == 0 { (other, 9) } else { (OWNER, 8) };
+            let (owner, seed) = if i % 2 == 0 { (OTHER, 9) } else { (OWNER, 8) };
             configure(&config, owner, seed)
         })
         .collect();

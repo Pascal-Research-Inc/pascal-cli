@@ -96,15 +96,15 @@ async fn run_at(
             schema_version: SCHEMA_VERSION,
         }))),
         Command::Auth(command) => {
-            let path = credentials::config_path(cli.global.config.as_deref())?;
+            let config = cli.global.config.as_deref();
             let identity = match command {
-                AuthCommand::Configure(params) => credentials::configure(params, &path)?,
-                AuthCommand::Status => Credentials::load(&path)?.identity(),
+                AuthCommand::Configure(params) => credentials::configure(params, config)?,
+                AuthCommand::Status => Credentials::load(config)?.identity(),
                 AuthCommand::Check => {
                     return execute(
                         &client()?,
                         &mut cli.command,
-                        Some(&Credentials::load(&path)?),
+                        Some(&Credentials::load(config)?),
                     )
                     .await;
                 }

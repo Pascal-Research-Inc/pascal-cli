@@ -24,7 +24,7 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tempfile = "3.27.0"
 tokio = { version = "1.53.2", features = ["rt", "macros", "time", "signal"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
-zeroize = "1.9.1"
+zeroize = { version = "1.9.1", features = ["serde"] }
 rpassword = "7.5.4"
 
 [dev-dependencies]

@@ -4,13 +4,14 @@ use std::{fs, process::Command};
 
 use serde_json::{Value, json};
 
+mod common;
+
 const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 
 #[test]
 fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
     let dir = std::env::temp_dir().join(format!("pascal-preflight-test-{}", std::process::id()));
     fs::create_dir(&dir).expect("directory");
-    let key = dir.join("trading-key");
     let config = dir.join("config.json");
     let order = |owner: Option<&str>| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_pascal"));
@@ -25,17 +26,31 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
         assert!(!output.status.success() && output.stderr.is_empty());
         serde_json::from_slice::<Value>(&output.stdout).expect("JSON error")["error"].clone()
     };
-    // No config, then a missing key: neither should reach confirmation.
+    // No config, an older two-file config, then a readable config: none should reach
+    // confirmation.
     assert_eq!(order(Some(OWNER))["code"], "CREDENTIALS");
-    fs::write(&config, json!({"owner":OWNER,"key_file":key}).to_string()).expect("config");
-    assert_eq!(order(None)["code"], "CREDENTIALS");
-    fs::write(&key, serde_json::to_vec(&vec![8u8; 32]).expect("seed")).expect("key");
+    common::write_config(&config, OWNER, 8);
+    let current = fs::read(&config).expect("config");
+    fs::write(
+        &config,
+        json!({"owner":OWNER,"key_file":"trading-key"}).to_string(),
+    )
+    .expect("older config");
+    let older = order(None);
+    assert_eq!(older["code"], "CREDENTIALS");
+    assert!(
+        older["message"]
+            .as_str()
+            .expect("message")
+            .contains("run `pascal auth configure` again")
+    );
+    fs::write(&config, current).expect("config");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).expect("permissions");
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).expect("permissions");
         assert_eq!(order(None)["code"], "CREDENTIALS");
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("permissions");
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).expect("permissions");
     }
     let wrong_owner = order(Some("11111111111111111111111111111111"));
     assert_eq!(wrong_owner["code"], "USAGE");
@@ -58,11 +73,7 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
             .expect("message")
             .contains("require --yes")
     );
-    fs::write(
-        &key,
-        serde_json::to_vec(&vec![7u8; 32]).expect("wallet seed"),
-    )
-    .expect("key");
+    common::write_config(&config, OWNER, 7);
     let wallet = order(None);
     assert_eq!(wallet["code"], "CREDENTIALS");
     assert!(
@@ -77,9 +88,14 @@ fn order_checks_credentials_and_owner_before_asking_for_confirmation() {
 #[tokio::test]
 async fn order_dispatch_uses_supplied_credentials_without_reloading_configuration() {
     use clap::Parser;
-    use pascal_cli::{cli::Cli, commands, credentials::Credentials};
+    use pascal_cli::{
+        cli::Cli,
+        commands,
+        credentials::{Credentials, Source},
+    };
     let credentials =
-        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
     let mut cli = Cli::try_parse_from([
         "pascal",
         "order",

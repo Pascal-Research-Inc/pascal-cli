@@ -7,7 +7,7 @@ use pascal_cli::{
     api::Client,
     cli::{Cli, Command, OrderCommand},
     commands,
-    credentials::Credentials,
+    credentials::{Credentials, Source},
     mcp::Server,
     output::{self, OutputFormat},
     params::SchemaParams,
@@ -25,7 +25,8 @@ const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 const SYMBOL: &str = "SIM_EVENT_1.MARKET_1";
 
 fn credentials() -> Credentials {
-    Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key")
+    Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+        .expect("key")
 }
 fn client(server: &MockServer, timeout: Duration) -> Client {
     Client::new(&server.uri(), timeout)

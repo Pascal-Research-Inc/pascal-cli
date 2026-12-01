@@ -16,6 +16,8 @@ use wiremock::{
     matchers::{method, path},
 };
 
+mod common;
+
 const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 const OTHER: &str = "11111111111111111111111111111111";
 
@@ -23,11 +25,7 @@ fn configuration(name: &str) -> (PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("pascal-owner-{name}-{}", std::process::id()));
     fs::create_dir_all(root.join("pascal")).expect("directory");
     let config = root.join("pascal/config.json");
-    fs::write(
-        &config,
-        json!({"owner":OWNER,"key_file":root.join("missing-key")}).to_string(),
-    )
-    .expect("public config");
+    common::write_config(&config, OWNER, 8);
     (root, config)
 }
 
@@ -60,6 +58,8 @@ fn cli_previews_and_watch_resolve_the_configured_owner_without_loading_a_key() {
                 .args(&args)
                 .args(["--dry-run", "-o", "json"])
                 .env_remove("PASCAL_CLI_CONFIG")
+                .env_remove(credentials::OWNER_ENV)
+                .env_remove(credentials::KEY_ENV)
                 .env("XDG_CONFIG_HOME", &root);
             if !default_path {
                 process.arg("--config").arg(&config);

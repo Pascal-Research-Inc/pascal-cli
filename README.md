@@ -81,8 +81,8 @@ applies `--limit` (default 20).
 case-insensitive and must use `EVENT.MARKET` format.
 
 `OWNER` is the account owner's base58 Solana public key. Account reads and
-`watch account` default to the account set by `auth configure`; pass an owner to
-read another public account. `account get` shows collateral, open orders, positions,
+`watch account` default to the configured account (see [Trading](#trading)); pass
+an owner to read another public account. `account get` shows collateral, open orders, positions,
 and pending transfers; `--symbol` filters orders and positions, and
 `--exclude-orders` omits orders.
 
@@ -183,15 +183,20 @@ wallet key.
 A trading key can place and cancel orders only. Deposits, withdrawals, and
 creating or revoking trading keys need the owner's wallet and stay in the web app.
 
-`auth configure` writes two private files (mode 600): the configuration, holding
-the owner and the key file's path, and a unique key file beside it. Reconfiguration
-atomically replaces the config after writing the new key; existing key files are
-left untouched for other configurations and readers. The default
-location is `$XDG_CONFIG_HOME/pascal/`, or `~/.config/pascal/` when that variable is
-unset. Override the configuration path with `--config PATH` or `PASCAL_CLI_CONFIG`.
-The CLI refuses to load a key file readable by group or other users. `auth status`
-shows the locally derived public identity without contacting the exchange.
-`auth configure` does not register a key on the exchange.
+`auth configure` stores the owner and trading key in one configuration file that
+only you can read (mode 600), and reconfiguring replaces it atomically. The default
+location is `$XDG_CONFIG_HOME/pascal/config.json`, or `~/.config/pascal/config.json`
+when that variable is unset. Use `--config PATH` or `PASCAL_CLI_CONFIG` for another
+file, such as one per bot. The CLI refuses to load a configuration readable by group
+or other users. `auth configure` does not register a key on the exchange.
+
+Instead of a file, you can set `PASCAL_OWNER_PUBLIC_KEY` and
+`PASCAL_TRADING_PRIVATE_KEY`, the names used by the public Python quickstart. When
+both are set, they replace the default file but not a file named with `--config` or
+`PASCAL_CLI_CONFIG`. Setting only one is an error. Any process that can read the
+environment can read the key, so prefer the file on shared machines. `auth status`
+shows the owner, the derived signer, and whether they came from the environment or a
+file, without contacting the exchange.
 
 `auth check` reads the owner's active trading keys through the public API, matches
 the locally derived signer, and checks expiration against the system clock. It
@@ -410,7 +415,7 @@ pascal mcp --enable-trading --config /path/to/config.json
 
 This adds `pascal_order_place`, `pascal_order_cancel`, and
 `pascal_order_cancel_all`. Enabling them grants the connected MCP client permission
-to submit these order operations with that configuration's trading key. The
+to submit these order operations with the configured trading key. The
 server reports the configured public owner in its instructions. Omitted owners
 default to that account; an explicit order owner must match it. Trading tools are
 marked as mutating and require no terminal confirmation. Every order call must

@@ -1,6 +1,6 @@
 //! Historical reads use only public documentation examples and local HTTP mocks.
 
-use std::{fs, time::Duration};
+use std::time::Duration;
 
 use clap::Parser;
 use pascal_cli::{
@@ -20,6 +20,8 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path, query_param},
 };
+
+mod common;
 
 const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 const SYMBOL: &str = "SIM_EVENT_1.MARKET_1";
@@ -201,11 +203,7 @@ async fn public_history_examples_have_matching_cli_mcp_schemas_and_requests() {
         .data;
     let temp = tempfile::tempdir().expect("directory");
     let config = temp.path().join("config.json");
-    fs::write(
-        &config,
-        json!({"owner":OWNER,"key_file":temp.path().join("unavailable-key")}).to_string(),
-    )
-    .expect("public config");
+    common::write_config(&config, OWNER, 8);
     for case in cases {
         let server = MockServer::start().await;
         let mut payload = examples[case.sample].clone();

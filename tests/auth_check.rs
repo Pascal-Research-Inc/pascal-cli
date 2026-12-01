@@ -5,7 +5,7 @@ use std::time::Duration;
 use pascal_cli::{
     api::Client,
     commands::{auth, schema},
-    credentials::Credentials,
+    credentials::{Credentials, Source},
     output::{self, OutputFormat},
     params::SchemaParams,
 };
@@ -50,7 +50,8 @@ async fn configured_key_must_be_active_unexpired_and_well_formed() {
             .await;
         let client = Client::new(&server.uri(), Duration::from_secs(1)).expect("client");
         let credentials =
-            Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
+            Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+                .expect("key");
         match auth::check(&client, &credentials).await {
             Ok(result) => {
                 assert!(expected.is_none());

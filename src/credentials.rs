@@ -1,4 +1,5 @@
-//! One local owner and private trading-key file. Secret material is never printed.
+//! The local trading identity: an owner and trading key from one private
+//! configuration file or from environment variables. Secret material is never printed.
 
 use std::{
     fs,
@@ -10,13 +11,17 @@ use clap::Args;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
 use crate::{
     error::{Category, CliError},
     params::Owner,
 };
+
+/// Owner variable, named as in the public Python quickstart.
+pub const OWNER_ENV: &str = "PASCAL_OWNER_PUBLIC_KEY";
+/// Trading private key variable, named as in the public Python quickstart.
+pub const KEY_ENV: &str = "PASCAL_TRADING_PRIVATE_KEY";
 
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,24 +30,80 @@ pub struct ConfigureParams {
     pub owner: Owner,
 }
 
+/// The private configuration file, readable only by its owner (mode 600).
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
     owner: Owner,
-    key_file: PathBuf,
+    /// Base58 seed or keypair.
+    trading_private_key: Zeroizing<String>,
 }
 
 impl Config {
     fn load(path: &Path) -> Result<Self, CliError> {
-        let bytes = fs::read(path)
+        let mut file = fs::File::open(path)
             .map_err(|_| invalid("cannot read configuration; run `pascal auth configure`"))?;
-        serde_json::from_slice(&bytes).map_err(|_| invalid("invalid configuration file"))
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let metadata = file
+                .metadata()
+                .map_err(|_| invalid("cannot read configuration"))?;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err(invalid(
+                    "configuration file must be private; run chmod 600 on it",
+                ));
+            }
+        }
+        let mut bytes = Zeroizing::new(Vec::new());
+        file.read_to_end(&mut bytes)
+            .map_err(|_| invalid("cannot read configuration"))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|_| invalid("invalid configuration file; run `pascal auth configure` again"))
     }
 }
 
-/// Read the default public account without opening its trading-key file.
-pub fn configured_owner(path: Option<&Path>) -> Result<Owner, CliError> {
-    Ok(Config::load(&config_path(path)?)?.owner)
+/// Both credential variables, considered only when no configuration file was named.
+/// One without the other is an error, so a key is never paired with another owner.
+fn environment(config: Option<&Path>) -> Result<Option<(Owner, Zeroizing<String>)>, CliError> {
+    if config.is_some() {
+        return Ok(None);
+    }
+    let var = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    match (var(OWNER_ENV), var(KEY_ENV)) {
+        (None, None) => Ok(None),
+        (Some(owner), Some(key)) => {
+            let owner = owner
+                .to_str()
+                .and_then(|owner| owner.parse().ok())
+                .ok_or_else(|| invalid("PASCAL_OWNER_PUBLIC_KEY must be a base58 public key"))?;
+            let key = key
+                .into_string()
+                .map_err(|_| invalid("invalid PASCAL_TRADING_PRIVATE_KEY"))?;
+            Ok(Some((owner, Zeroizing::new(key))))
+        }
+        _ => Err(invalid(
+            "set both PASCAL_OWNER_PUBLIC_KEY and PASCAL_TRADING_PRIVATE_KEY, or neither",
+        )),
+    }
+}
+
+/// The default public account, resolved like `Credentials::load` without parsing the key.
+pub fn configured_owner(config: Option<&Path>) -> Result<Owner, CliError> {
+    match environment(config)? {
+        Some((owner, _)) => Ok(owner),
+        None => Ok(Config::load(&config_path(config)?)?.owner),
+    }
+}
+
+/// Where the active credentials were loaded from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// PASCAL_OWNER_PUBLIC_KEY and PASCAL_TRADING_PRIVATE_KEY.
+    Environment,
+    /// The configuration file.
+    ConfigFile,
 }
 
 /// Public identity derived from the configured key; contains no private key bytes.
@@ -52,15 +113,18 @@ pub struct Identity {
     pub owner: Owner,
     /// Trading key's derived public key.
     pub signer: String,
+    /// Where the credentials were loaded from.
+    pub source: Source,
 }
 
 pub struct Credentials {
     pub owner: Owner,
+    pub source: Source,
     key: Ed25519KeyPair,
 }
 
 impl Credentials {
-    pub fn from_bytes(owner: Owner, bytes: &[u8]) -> Result<Self, CliError> {
+    pub fn from_bytes(owner: Owner, bytes: &[u8], source: Source) -> Result<Self, CliError> {
         let key = match bytes.len() {
             32 => Ed25519KeyPair::from_seed_unchecked(bytes),
             64 => Ed25519KeyPair::from_seed_and_public_key(&bytes[..32], &bytes[32..]),
@@ -71,7 +135,7 @@ impl Credentials {
             }
         }
         .map_err(|_| invalid("invalid trading key"))?;
-        let credentials = Self { owner, key };
+        let credentials = Self { owner, source, key };
         if credentials.identity().signer == credentials.owner.as_str() {
             return Err(invalid(
                 "use a separate authorized trading key, not the owner's wallet key",
@@ -80,36 +144,28 @@ impl Credentials {
         Ok(credentials)
     }
 
-    pub fn load(path: &Path) -> Result<Self, CliError> {
-        let config = Config::load(path)?;
-        Self::read_key(config.owner, &config.key_file)
-    }
-
-    fn read_key(owner: Owner, path: &Path) -> Result<Self, CliError> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(path)
-                .map_err(|_| invalid("cannot read trading-key file"))?
-                .permissions()
-                .mode();
-            if mode & 0o077 != 0 {
-                return Err(invalid(
-                    "trading-key file must be private; run chmod 600 on it",
-                ));
-            }
+    /// Credentials from the named configuration file; otherwise from both environment
+    /// variables when set; otherwise from the default configuration file.
+    pub fn load(config: Option<&Path>) -> Result<Self, CliError> {
+        if let Some((owner, key)) = environment(config)? {
+            let bytes = parse_key(&key).map_err(|_| {
+                invalid("PASCAL_TRADING_PRIVATE_KEY must be base58, hex, or a JSON byte array")
+            })?;
+            return Self::from_bytes(owner, &bytes, Source::Environment);
         }
-        let contents =
-            Zeroizing::new(fs::read(path).map_err(|_| invalid("cannot read trading-key file"))?);
-        let text = std::str::from_utf8(&contents)
-            .map_err(|_| invalid("trading key must be base58, hex, or a JSON byte array"))?;
-        Self::from_bytes(owner, &parse_key(text)?)
+        let stored = Config::load(&config_path(config)?)?;
+        Self::from_bytes(
+            stored.owner,
+            &parse_key(&stored.trading_private_key)?,
+            Source::ConfigFile,
+        )
     }
 
     pub fn identity(&self) -> Identity {
         Identity {
             owner: self.owner.clone(),
             signer: bs58::encode(self.key.public_key().as_ref()).into_string(),
+            source: self.source,
         }
     }
 
@@ -122,7 +178,7 @@ impl Credentials {
     }
 }
 
-pub fn config_path(path: Option<&Path>) -> Result<PathBuf, CliError> {
+fn config_path(path: Option<&Path>) -> Result<PathBuf, CliError> {
     if let Some(path) = path {
         return Ok(path.into());
     }
@@ -134,7 +190,7 @@ pub fn config_path(path: Option<&Path>) -> Result<PathBuf, CliError> {
 }
 
 /// Reads the trading-key secret from a hidden prompt or piped stdin, never from argv.
-pub fn configure(params: &ConfigureParams, path: &Path) -> Result<Identity, CliError> {
+pub fn configure(params: &ConfigureParams, config: Option<&Path>) -> Result<Identity, CliError> {
     let secret = Zeroizing::new(if std::io::stdin().is_terminal() {
         rpassword::prompt_password("Trading key private key: ")
             .map_err(|_| invalid("cannot read trading key"))?
@@ -146,41 +202,13 @@ pub fn configure(params: &ConfigureParams, path: &Path) -> Result<Identity, CliE
         text
     });
     let bytes = parse_key(&secret)?;
-    let credentials = Credentials::from_bytes(params.owner.clone(), &bytes)?;
-    // Older configurations may still share this filename.
-    if path.ends_with("trading-key") {
-        return Err(invalid("configuration file cannot be named trading-key"));
-    }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    fs::create_dir_all(parent).map_err(|_| invalid("cannot create configuration directory"))?;
-    let parent =
-        fs::canonicalize(parent).map_err(|_| invalid("cannot open configuration directory"))?;
-    let path = parent.join(
-        path.file_name()
-            .ok_or_else(|| invalid("invalid configuration path"))?,
-    );
-    let encoded = Zeroizing::new(bs58::encode(&*bytes).into_string());
-    let key = stage_private(&path, ".trading-key-", encoded.as_bytes())?;
-    let config = Config {
+    let credentials = Credentials::from_bytes(params.owner.clone(), &bytes, Source::ConfigFile)?;
+    let config_file = Config {
         owner: params.owner.clone(),
-        key_file: key.path().to_owned(),
+        trading_private_key: Zeroizing::new(bs58::encode(&*bytes).into_string()),
     };
-    let pending = stage_private(
-        &path,
-        ".tmp-",
-        &serde_json::to_vec_pretty(&config).expect("configuration JSON"),
-    )?;
-    // Publish only after both files are complete. Never overwrite a key another config may use.
-    let (_, key_file) = key
-        .keep()
-        .map_err(|_| invalid("cannot save trading-key file"))?;
-    if pending.persist(&path).is_err() {
-        let _ = fs::remove_file(key_file);
-        return Err(invalid("cannot replace configuration file"));
-    }
+    let json = Zeroizing::new(serde_json::to_vec_pretty(&config_file).expect("configuration JSON"));
+    write_private(&config_path(config)?, &json)?;
     Ok(credentials.identity())
 }
 
@@ -205,18 +233,29 @@ fn parse_key(text: &str) -> Result<Zeroizing<Vec<u8>>, CliError> {
     Ok(Zeroizing::new(bytes))
 }
 
-/// Stage a complete file beside its destination (mode 600 on Unix).
-fn stage_private(path: &Path, suffix: &str, bytes: &[u8]) -> Result<NamedTempFile, CliError> {
-    let error = || invalid("cannot write configuration files");
-    let mut prefix = path.file_name().ok_or_else(error)?.to_os_string();
-    prefix.push(suffix);
+/// Write a complete private file (mode 600 on Unix) beside the destination, then
+/// rename it into place, so readers see the old or new file and never a partial one.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+    let error = || invalid("cannot write configuration file");
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|_| invalid("cannot create configuration directory"))?;
+    let mut prefix = path
+        .file_name()
+        .ok_or_else(|| invalid("invalid configuration path"))?
+        .to_os_string();
+    prefix.push(".tmp-");
     let mut file = tempfile::Builder::new()
         .prefix(&prefix)
-        .tempfile_in(path.parent().expect("absolute configuration path"))
+        .tempfile_in(parent)
         .map_err(|_| error())?;
     file.write_all(bytes).map_err(|_| error())?;
     file.as_file().sync_all().map_err(|_| error())?;
-    Ok(file)
+    file.persist(path)
+        .map_err(|_| invalid("cannot replace configuration file"))?;
+    Ok(())
 }
 
 fn invalid(message: &str) -> CliError {

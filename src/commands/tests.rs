@@ -42,9 +42,15 @@ async fn account_reads_default_to_config_and_explicit_owners_bypass_it() {
     let config = dir.join("config.json");
     std::fs::write(
         &config,
-        json!({"owner":owner,"key_file":dir.join("missing-key")}).to_string(),
+        json!({"owner":owner,"trading_private_key":"08".repeat(32)}).to_string(),
     )
     .expect("config");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let private = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(&config, private).expect("permissions");
+    }
     let fixtures: Value =
         serde_json::from_str(include_str!("../../tests/fixtures/reads.json")).expect("examples");
     let server = MockServer::start().await;

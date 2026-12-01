@@ -28,6 +28,7 @@ use crate::watch::params::WatchCommand;
 #[serde(deny_unknown_fields)]
 pub struct GlobalArgs {
     /// Configuration file (default: $XDG_CONFIG_HOME/pascal/config.json or ~/.config/pascal/config.json).
+    /// PASCAL_OWNER_PUBLIC_KEY and PASCAL_TRADING_PRIVATE_KEY replace the default file, not one named here.
     #[arg(long, global = true, env = "PASCAL_CLI_CONFIG")]
     pub config: Option<PathBuf>,
 
@@ -130,7 +131,7 @@ impl Command {
 pub enum AuthCommand {
     /// Store the owner and a trading key read from a hidden prompt or stdin; does not register it
     Configure(ConfigureParams),
-    /// Show the configured owner and derived signer without exposing secrets
+    /// Show the configured owner, derived signer, and credential source without exposing secrets
     Status,
     /// Verify that the configured trading key is active and unexpired through the public API
     Check,

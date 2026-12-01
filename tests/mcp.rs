@@ -6,6 +6,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+mod common;
+
 struct Session {
     child: Child,
     input: Option<ChildStdin>,
@@ -117,19 +119,8 @@ fn trading_tools_require_startup_opt_in_and_reject_another_owner_locally() {
     use std::fs;
     let dir = std::env::temp_dir().join(format!("pascal-mcp-trading-test-{}", std::process::id()));
     fs::create_dir(&dir).expect("directory");
-    let key = dir.join("key.json");
-    fs::write(&key, serde_json::to_vec(&vec![8u8; 32]).expect("seed")).expect("key");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).expect("permissions");
-    }
     let config = dir.join("config.json");
-    fs::write(
-        &config,
-        json!({"owner":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","key_file":key}).to_string(),
-    )
-    .expect("config");
+    common::write_config(&config, "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB", 8);
     let mut session = Session::start(&[
         "--enable-trading",
         "--config",

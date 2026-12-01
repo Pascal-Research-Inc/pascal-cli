@@ -1,6 +1,10 @@
 //! Independent checks against the published signing bytes and signatures.
 
-use pascal_cli::{cli::OrderCommand, credentials::Credentials, signing};
+use pascal_cli::{
+    cli::OrderCommand,
+    credentials::{Credentials, Source},
+    signing,
+};
 use serde_json::{Value, json};
 
 const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
@@ -10,7 +14,8 @@ fn published_permits_and_signatures_match_exactly() {
     let fixtures: Value =
         serde_json::from_str(include_str!("fixtures/signing.json")).expect("vectors");
     let credentials =
-        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
     for (sample, operation) in [
         ("place", "place"),
         ("cancel", "cancel"),
@@ -51,7 +56,8 @@ fn published_permits_and_signatures_match_exactly() {
 #[test]
 fn alternate_order_options_are_bound_into_the_permit() {
     let credentials =
-        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
     let command: OrderCommand = serde_json::from_value(json!({"place": {
         "owner":OWNER,"symbol":"SIM_EVENT_1.MARKET_1","side":"ASK","price":"0.123456",
         "size":"9007199254740993","client_order_id":"9007199254740994","tif":"IOC","reduce_only":true
@@ -73,11 +79,19 @@ fn alternate_order_options_are_bound_into_the_permit() {
 #[test]
 fn keypair_public_half_is_checked_and_owner_wallet_keys_are_rejected() {
     let credentials =
-        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32]).expect("key");
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
     let mut pair = vec![8; 32];
     pair.extend_from_slice(credentials.public_key());
-    assert!(Credentials::from_bytes(OWNER.parse().expect("owner"), &pair).is_ok());
+    assert!(
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &pair, Source::ConfigFile).is_ok()
+    );
     pair[63] ^= 1;
-    assert!(Credentials::from_bytes(OWNER.parse().expect("owner"), &pair).is_err());
-    assert!(Credentials::from_bytes(OWNER.parse().expect("owner"), &[7; 32]).is_err());
+    assert!(
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &pair, Source::ConfigFile).is_err()
+    );
+    assert!(
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[7; 32], Source::ConfigFile)
+            .is_err()
+    );
 }

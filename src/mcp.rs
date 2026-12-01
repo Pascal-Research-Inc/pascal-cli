@@ -194,10 +194,7 @@ pub async fn run(
 ) -> Result<(), CliError> {
     let client = Client::new(READ_URL, timeout)?;
     let server = if enable_trading {
-        Server::with_trading(
-            client,
-            Credentials::load(&credentials::config_path(config)?)?,
-        )
+        Server::with_trading(client, Credentials::load(config)?)
     } else {
         Server::new(client)
     }
