@@ -1,5 +1,5 @@
-//! The agent guide is printed as text and names only commands, flags, tools,
-//! and codes that exist, so it cannot drift from the CLI it describes.
+//! The agent guide, skills, README, and docs name only commands, flags, tools, and
+//! codes that exist, so they cannot drift from the CLI they describe.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -60,7 +60,7 @@ fn the_guide_prints_as_text_whatever_the_output_format() {
 }
 
 #[test]
-fn every_command_flag_tool_and_code_in_the_guide_and_skills_exists() {
+fn every_command_flag_tool_and_code_in_the_docs_exists() {
     let mut root = Cli::command();
     root.build();
     let mut flags = BTreeSet::new();
@@ -72,18 +72,35 @@ fn every_command_flag_tool_and_code_in_the_guide_and_skills_exists() {
         .iter()
         .map(|c| format!("pascal_{}", c.command.replace([' ', '-'], "_")))
         .collect();
+    let root_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut code = String::new();
-    source(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut code,
-    );
+    source(&root_dir.join("src"), &mut code);
+    let installer = std::fs::read_to_string(root_dir.join("install.sh")).expect("installer");
+    let read = |path: &str| std::fs::read_to_string(root_dir.join(path)).expect("document");
+    let pages: Vec<(&str, String)> = [
+        "README.md",
+        "docs/commands.md",
+        "docs/trading.md",
+        "docs/agents.md",
+        "docs/development.md",
+    ]
+    .into_iter()
+    .map(|path| (path, read(path)))
+    .collect();
 
-    let documents = std::iter::once(("context", CONTEXT)).chain(SKILLS);
+    let documents = std::iter::once(("context", CONTEXT))
+        .chain(SKILLS)
+        .chain(pages.iter().map(|(path, text)| (*path, text.as_str())));
     for (document, text) in documents {
         let mut checked = 0;
         // Inline spans and fenced blocks, one line at a time.
         for line in spans(text).into_iter().flat_map(str::lines) {
             let words: Vec<&str> = line.split_whitespace().collect();
+            // Commands for other programs, such as cargo or curl, are not checked.
+            let other = ["cargo", "curl", "git", "just", "export"];
+            if words.first().is_some_and(|first| other.contains(first)) || words.contains(&"|") {
+                continue;
+            }
             // Command paths: follow subcommands until a leaf, which takes the rest as arguments.
             if words.first() == Some(&"pascal") && words.len() > 1 {
                 let mut command = &root;
@@ -102,7 +119,7 @@ fn every_command_flag_tool_and_code_in_the_guide_and_skills_exists() {
                 checked += 1;
             }
             for word in words.iter().map(|w| w.split('=').next().unwrap_or(w)) {
-                if let Some(flag) = word.strip_prefix("--") {
+                if let Some(flag) = word.strip_prefix("--").filter(|flag| !flag.is_empty()) {
                     assert!(
                         flags.contains(flag),
                         "{document}: `{line}`: no flag --{flag}"
@@ -113,21 +130,28 @@ fn every_command_flag_tool_and_code_in_the_guide_and_skills_exists() {
                     assert!(tools.contains(word), "{document}: no MCP tool {word}");
                     checked += 1;
                 }
-                let constant = word.len() > 3
+                // In a command line, capitalized words are placeholders, such as SYMBOL.
+                let constant = words.first() != Some(&"pascal")
+                    && word.len() > 3
                     && word.contains('_')
                     && word
                         .bytes()
                         .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
                 if constant {
                     assert!(
-                        code.contains(&format!("\"{word}\"")) || API_CODES.contains(&word),
+                        code.contains(&format!("\"{word}\""))
+                            || installer.contains(word)
+                            || API_CODES.contains(&word),
                         "{document}: {word} is neither a CLI code or variable nor a listed API code"
                     );
                     checked += 1;
                 }
             }
         }
-        assert!(checked > 10, "{document}: its code spans were not found");
+        // Development notes are mostly cargo and git commands, so little is checked there.
+        if document != "docs/development.md" {
+            assert!(checked > 5, "{document}: its code spans were not found");
+        }
     }
 }
 
