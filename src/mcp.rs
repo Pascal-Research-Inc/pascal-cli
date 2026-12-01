@@ -1,9 +1,10 @@
 //! Stdio adapter using the same catalog, parameter decoding, and operations as the CLI.
 
 use std::{
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use rmcp::model::{
@@ -19,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::agent;
 use crate::api::{Client, READ_URL};
 use crate::cli::Command;
-use crate::commands::{self, schema};
+use crate::commands::{self, CommandResult, schema};
 use crate::credentials::Credentials;
 use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
@@ -85,15 +86,12 @@ impl Server {
                 let mut input = c.input;
                 if is_order_write(&c.command) {
                     input["properties"]["acknowledged"] = json!({"type":"boolean", "const":true,
-                        "description":"Set true to acknowledge submitting this order operation."});
-                    input
-                        .as_object_mut()
-                        .expect("input schema")
-                        .entry("required")
-                        .or_insert_with(|| json!([]))
-                        .as_array_mut()
-                        .expect("required order inputs")
-                        .push(json!("acknowledged"));
+                        "description":"Set true to submit this order operation; not needed with dry_run."});
+                    input["properties"]["dry_run"] = json!({"type":"boolean",
+                        "description":"Preview the operation, including the bid or ask a buy or sell becomes, without signing or submitting it."});
+                    // Submitting needs acknowledged; a preview needs only dry_run.
+                    input["anyOf"] = json!([{"required":["acknowledged"]},
+                        {"required":["dry_run"],"properties":{"dry_run":{"const":true}}}]);
                 }
                 let tool = Tool::new(
                     name,
@@ -118,48 +116,24 @@ impl Server {
     }
 
     /// Unknown tools are protocol errors; parameter and API failures are tool results.
+    /// Every call to a known tool writes one audit line.
     pub async fn call(
         &self,
         name: &str,
-        mut arguments: Map<String, Value>,
+        arguments: Map<String, Value>,
     ) -> Result<CallToolResult, ErrorData> {
         let (tool, command) = self
             .tools
             .iter()
             .find(|(t, _)| t.name == name)
             .ok_or_else(|| ErrorData::invalid_params(format!("Unknown tool: {name}"), None))?;
-        let result = if is_order_write(command)
-            && arguments.remove("acknowledged") != Some(Value::Bool(true))
-        {
-            Err(CliError::usage("Order tools require acknowledged: true"))
-        } else {
-            let input = command
-                .split(' ')
-                .rev()
-                .fold(Value::Object(arguments), |args, key| json!({(key): args}));
-            match serde_json::from_value::<Command>(input) {
-                Ok(mut command) => {
-                    let credentials = self.credentials.as_ref();
-                    let ready = commands::resolve_defaults(
-                        &mut command,
-                        credentials,
-                        self.config.as_deref(),
-                    )
-                    .and_then(|()| {
-                        commands::check_max_order(&command, self.max_order_usd.as_ref())
-                    });
-                    match ready {
-                        Ok(()) => commands::execute(&self.client, &mut command, credentials).await,
-                        Err(error) => Err(error),
-                    }
-                }
-                Err(error) => Err(CliError::usage(error.to_string())),
-            }
-        };
-        let error = match result.map(serde_json::to_value) {
+        let started = Instant::now();
+        let logged = Value::Object(arguments.clone());
+        let error = match self.run(command, arguments).await.map(serde_json::to_value) {
             Ok(Ok(value)) => {
                 let bytes = value.to_string().len();
                 if bytes <= MAX_RESULT_BYTES {
+                    audit(name, logged, "ok", started);
                     return Ok(CallToolResult::structured(value));
                 }
                 too_large(tool, bytes)
@@ -167,10 +141,61 @@ impl Server {
             Ok(Err(error)) => return Err(ErrorData::internal_error(error.to_string(), None)),
             Err(error) => error,
         };
+        audit(name, logged, &error.code, started);
         serde_json::to_value(Failure::new(&error))
             .map(CallToolResult::structured_error)
             .map_err(|e| ErrorData::internal_error(e.to_string(), None))
     }
+
+    /// Decode the arguments into the CLI's command, then fill in defaults, check the
+    /// order limit, and run it exactly as the CLI does.
+    async fn run(
+        &self,
+        command: &str,
+        mut arguments: Map<String, Value>,
+    ) -> Result<CommandResult, CliError> {
+        let mut dry_run = false;
+        if is_order_write(command) {
+            dry_run = match arguments.remove("dry_run") {
+                None | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(_) => return Err(CliError::usage("dry_run must be true or false")),
+            };
+            let acknowledged = arguments.remove("acknowledged") == Some(Value::Bool(true));
+            if !dry_run && !acknowledged {
+                return Err(CliError::usage(
+                    "Order tools require acknowledged: true, or dry_run: true for a preview",
+                ));
+            }
+        }
+        let input = command
+            .split(' ')
+            .rev()
+            .fold(Value::Object(arguments), |args, key| json!({(key): args}));
+        let mut command = serde_json::from_value::<Command>(input)
+            .map_err(|error| CliError::usage(error.to_string()))?;
+        if dry_run
+            && let Command::Order(order) = &mut command
+            && let Some(write) = order.write_options_mut()
+        {
+            write.dry_run = true;
+        }
+        let credentials = self.credentials.as_ref();
+        commands::resolve_defaults(&mut command, credentials, self.config.as_deref())?;
+        commands::check_max_order(&command, self.max_order_usd.as_ref())?;
+        commands::execute(&self.client, &mut command, credentials).await
+    }
+}
+
+/// One JSON line per tool call on stderr, so the operator can see every attempt,
+/// including rejected orders and dry runs. Tool arguments never hold secrets.
+fn audit(tool: &str, arguments: Value, outcome: &str, started: Instant) {
+    let time_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis());
+    let line = json!({"mcp_audit": {"time_ms": time_ms, "tool": tool, "arguments": arguments,
+        "outcome": outcome, "duration_ms": started.elapsed().as_millis()}});
+    let _ = writeln!(io::stderr().lock(), "{line}");
 }
 
 fn too_large(tool: &Tool, bytes: usize) -> CliError {
@@ -261,7 +286,7 @@ impl ServerHandler for Server {
         let common = "Prices are USD per contract from 0 to 1, as decimal strings; sizes are whole contracts. Results match the CLI's JSON, including freshness metadata, and snapshots may be cached. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. A result too large for one call fails with RESULT_TOO_LARGE, and its hint names the inputs that narrow it. Output schemas are in the pascal://schema resource.";
         let instructions = match &self.credentials {
             Some(credentials) => format!(
-                "Pascal prediction market tools. Read the pascal://context resource before trading, and call pascal_doctor first. Order tools trade for owner {}, enabled by this server's operator; omitted owners default to it, and an explicit order owner must match it.{limit} Use pascal_order_buy and pascal_order_sell for Yes and No, with the price of the outcome itself. Every order call needs acknowledged: true; confirm each order with the human unless the operator allowed you to trade on your own. Writes are never retried: after WRITE_OUTCOME_UNKNOWN, call pascal_order_status, or pascal_order_list after a cancel-all, with the arguments in error.details.check_command before any other write; a not_found status does not prove a rejection. {common}",
+                "Pascal prediction market tools. Read the pascal://context resource before trading, and call pascal_doctor first. Order tools trade for owner {}, enabled by this server's operator; omitted owners default to it, and an explicit order owner must match it.{limit} Use pascal_order_buy and pascal_order_sell for Yes and No, with the price of the outcome itself. Preview an order with dry_run: true, which signs and sends nothing and needs no acknowledged. Submitting needs acknowledged: true; confirm each order with the human unless the operator allowed you to trade on your own. Each call is logged to the server's stderr. Writes are never retried: after WRITE_OUTCOME_UNKNOWN, call pascal_order_status, or pascal_order_list after a cancel-all, with the arguments in error.details.check_command before any other write; a not_found status does not prove a rejection. {common}",
                 credentials.owner
             ),
             None => format!(

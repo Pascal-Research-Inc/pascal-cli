@@ -82,3 +82,59 @@ fn tools_and_instructions_explain_what_agents_get_wrong() {
         assert!(instructions.contains(phrase), "{phrase}");
     }
 }
+
+#[tokio::test]
+async fn order_tools_preview_with_dry_run_and_no_acknowledgement() {
+    // An unreachable API proves that a dry run sends nothing.
+    let client = Client::new("http://127.0.0.1:9", Duration::from_secs(1))
+        .expect("client")
+        .with_write_url("http://127.0.0.1:9");
+    let credentials =
+        Credentials::from_bytes(OWNER.parse().expect("owner"), &[8; 32], Source::ConfigFile)
+            .expect("key");
+    let mcp = Server::with_trading(client, credentials)
+        .with_max_order_usd(Some("50".parse().expect("limit")));
+    let call = |tool: &'static str, arguments: Value| {
+        let mcp = &mcp;
+        async move {
+            let schema = mcp.get_tool(tool).expect("tool").input_schema;
+            let valid = jsonschema::validator_for(&Value::Object(schema.as_ref().clone()))
+                .expect("input schema")
+                .is_valid(&arguments);
+            let result = mcp
+                .call(tool, arguments.as_object().expect("arguments").clone())
+                .await
+                .expect("tool result");
+            (valid, result.structured_content.expect("content"))
+        }
+    };
+    let buy = json!({"symbol": SYMBOL, "outcome": "no", "price": "0.3", "size": "10"});
+    let mut preview = buy.clone();
+    preview["dry_run"] = json!(true);
+    let (valid, content) = call("pascal_order_buy", preview).await;
+    assert!(valid);
+    let data = &content["data"];
+    assert_eq!(data["dry_run"], true);
+    assert_eq!(data["operation"]["buy"]["owner"], OWNER);
+    assert!(data["operation"]["buy"]["client_order_id"].is_string());
+    assert_eq!(data["exchange_order"]["side"], "ASK");
+    assert_eq!(data["exchange_order"]["price"], "0.700000");
+
+    let batch = json!({"orders": [{"buy": buy}, {"sell": buy}], "dry_run": true});
+    let (valid, content) = call("pascal_order_batch", batch).await;
+    assert!(valid);
+    assert_eq!(content["data"].as_array().expect("previews").len(), 2);
+
+    // The order limit applies to previews, and a preview never stands in for a write.
+    let mut large = json!({"symbol": SYMBOL, "outcome": "yes", "price": "0.9", "size": "1000"});
+    large["dry_run"] = json!(true);
+    let (_, content) = call("pascal_order_buy", large).await;
+    assert_eq!(content["error"]["code"], "MAX_ORDER_USD_EXCEEDED");
+    for dry_run in [json!(false), json!("true")] {
+        let mut arguments = buy.clone();
+        arguments["dry_run"] = dry_run;
+        let (valid, content) = call("pascal_order_buy", arguments).await;
+        assert!(!valid);
+        assert_eq!(content["error"]["code"], "USAGE");
+    }
+}

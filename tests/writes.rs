@@ -221,7 +221,7 @@ async fn every_order_tool_requires_literal_true_acknowledgement() {
             assert_eq!(error["error"]["code"], "USAGE");
             assert_eq!(
                 error["error"]["message"],
-                "Order tools require acknowledged: true"
+                "Order tools require acknowledged: true, or dry_run: true for a preview"
             );
         }
     }

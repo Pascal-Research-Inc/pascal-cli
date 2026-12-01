@@ -602,15 +602,30 @@ server reports the configured public owner, and any `--max-order-usd` limit, in 
 instructions. The limit applies to every order tool call, including batch items, and
 tool calls cannot change it. Omitted owners
 default to that account; an explicit order owner must match it. Trading tools are
-marked as mutating and require no terminal confirmation. Every order call must
-include `"acknowledged": true`, the MCP
+marked as mutating and require no terminal confirmation. Order tools accept
+`"dry_run": true`, the MCP equivalent of `--dry-run`: it returns the same preview,
+applies the order limit, signs and sends nothing, and needs no acknowledgement.
+Every other order call must include `"acknowledged": true`, the MCP
 equivalent of CLI `--yes`. Missing, false, or non-boolean acknowledgements fail
 before signing or sending. Key material and configuration operations are not
 exposed as tools.
 
-The trading opt-in is restricted to these three named order operations. It does
-not grant access to other authenticated or mutating commands added to the catalog.
-Local configuration and `auth check` remain CLI operations.
+The trading opt-in is restricted to the order tools above. It does not grant
+access to other authenticated or mutating commands added to the catalog. Local
+configuration and `auth check` remain CLI operations.
+
+Every tool call writes one JSON line to the server's stderr, which MCP clients
+usually keep in a log, so the operator can review what an agent attempted,
+including rejected orders and dry runs:
+
+```json
+{"mcp_audit":{"time_ms":1796140621102,"tool":"pascal_order_buy","arguments":{"symbol":"EXAMPLE.ALICE","outcome":"no","price":"0.30","size":"10","dry_run":true},"outcome":"ok","duration_ms":3}}
+```
+
+`outcome` is `ok` or the error code. Tool arguments never contain secrets.
+The server does not yet ask the human to confirm orders through MCP elicitation;
+the operator's `--enable-trading`, `--max-order-usd`, `acknowledged`, and the
+client's own tool approval prompts are the safeguards.
 
 ### Output compatibility
 

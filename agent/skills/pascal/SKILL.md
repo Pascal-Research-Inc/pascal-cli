@@ -13,10 +13,10 @@ inputs and outputs, run `pascal schema` with a command, such as
 ## Rules
 
 1. Pass `-o json` and read the `ok`, `data`, and `error` fields.
-2. Preview every order with `--dry-run`, show the human the outcome, price, size,
-   and most it can cost (size × price), and get approval before submitting it with
-   `--yes`. Skip approval only if the operator explicitly allowed you to trade on
-   your own.
+2. Preview every order with `--dry-run` (`dry_run: true` over MCP), show the human
+   the outcome, price, size, and most it can cost (size × price), and get approval
+   before submitting it with `--yes` (`acknowledged: true` over MCP). Skip approval
+   only if the operator explicitly allowed you to trade on your own.
 3. Trade Yes and No with `pascal order buy` and `pascal order sell`, using the
    price of the outcome itself. Sells only reduce what you hold.
 4. Prices are decimal strings from 0 to 1 USD per contract, such as `"0.300000"`.

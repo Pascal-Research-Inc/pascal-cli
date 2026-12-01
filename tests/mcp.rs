@@ -207,3 +207,50 @@ fn stdio_serves_the_guide_skills_and_schema_as_resources() {
     let missing = session.request(6, "resources/read", json!({"uri": "pascal://nothing"}));
     assert!(missing["error"].is_object());
 }
+
+#[test]
+fn stdio_writes_one_audit_line_per_tool_call_to_stderr() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pascal"))
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("MCP server");
+    let mut input = child.stdin.take().expect("stdin");
+    let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let mut request = |message: Value| {
+        writeln!(input, "{message}").expect("write");
+        input.flush().expect("flush");
+    };
+    request(
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+    );
+    output.next().expect("initialized").expect("line");
+    request(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    // Both calls fail validation locally, so nothing reaches the network.
+    for (id, arguments) in [(2, json!({})), (3, json!({"symbol": "not a symbol"}))] {
+        request(json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":"pascal_market_get","arguments":arguments}}));
+        output.next().expect("response").expect("line");
+    }
+    drop(input);
+    let finished = child.wait_with_output().expect("exit");
+    let lines: Vec<Value> = String::from_utf8(finished.stderr)
+        .expect("text")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each stderr line is JSON"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    for (line, arguments) in lines
+        .iter()
+        .zip([json!({}), json!({"symbol": "not a symbol"})])
+    {
+        let audit = &line["mcp_audit"];
+        assert_eq!(audit["tool"], "pascal_market_get");
+        assert_eq!(audit["arguments"], arguments);
+        assert_eq!(audit["outcome"], "USAGE");
+        assert!(audit["time_ms"].is_u64() && audit["duration_ms"].is_u64());
+    }
+}

@@ -194,6 +194,14 @@ impl OrderGroup {
         }
     }
 
+    pub fn write_options_mut(&mut self) -> Option<&mut WriteOptions> {
+        match self {
+            Self::Write(command) => Some(command.write_mut()),
+            Self::Batch(batch) => Some(&mut batch.write),
+            Self::Read(_) => None,
+        }
+    }
+
     /// Batch items are validated when they are read.
     pub fn validate(&self) -> Result<(), CliError> {
         match self {
@@ -310,6 +318,15 @@ impl OrderCommand {
             Self::Place(p) => &p.write,
             Self::Cancel(p) => &p.write,
             Self::CancelAll(p) => &p.write,
+        }
+    }
+
+    pub fn write_mut(&mut self) -> &mut WriteOptions {
+        match self {
+            Self::Buy(p) | Self::Sell(p) => &mut p.write,
+            Self::Place(p) => &mut p.write,
+            Self::Cancel(p) => &mut p.write,
+            Self::CancelAll(p) => &mut p.write,
         }
     }
 

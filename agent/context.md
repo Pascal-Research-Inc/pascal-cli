@@ -124,8 +124,8 @@ and wait for the next snapshot.
 
 `pascal mcp` serves the same operations as tools named like `pascal_market_get`,
 with the same inputs and JSON results. Order tools exist only when the operator
-starts the server with `--enable-trading`, and every order call must include
-`"acknowledged": true`. The operator may also set `--max-order-usd`. Call
-`pascal_doctor` first. For an unknown outcome, call `pascal_order_status`, or
+starts the server with `--enable-trading`. Preview an order with
+`"dry_run": true`, which sends nothing; submitting it needs `"acknowledged": true`.
+The operator may also set `--max-order-usd`. Call `pascal_doctor` first. For an unknown outcome, call `pascal_order_status`, or
 `pascal_order_list` after a cancel-all, with the arguments in
 `error.details.check_command`.
