@@ -23,7 +23,7 @@ use crate::params::orders::{
     OutcomeParams, PlaceParams, UsdAmount, WriteOptions,
 };
 use crate::params::{
-    AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
+    AccountParams, CandleParams, DoctorParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::watch::params::WatchCommand;
@@ -86,6 +86,11 @@ pub enum Command {
     Watch(WatchCommand),
     /// Serve tools over MCP stdio; trading requires explicit opt-in
     Mcp(McpParams),
+    /// Check that everything needed to trade is in place, with a fix for each problem
+    #[command(after_help = "Examples:
+  pascal doctor
+  pascal doctor -o json | jq '.data.checks[] | select(.status != \"ok\")'")]
+    Doctor(DoctorParams),
     /// Show the installed CLI and JSON contract versions
     Version,
     /// Describe commands, validated inputs, and JSON output schemas offline

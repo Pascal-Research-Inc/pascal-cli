@@ -44,6 +44,9 @@ pub struct CliError {
     /// Public failure context, including write reconciliation details. Never includes key material.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Box<Value>>,
+    /// A specific fix, for errors that have one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
     #[serde(skip)]
     pub exit_code: u8,
 }
@@ -54,9 +57,11 @@ impl CliError {
             category,
             Category::RateLimit | Category::Network | Category::Unavailable
         );
+        let code = code.into();
         Self {
             category,
-            code: code.into(),
+            hint: hint(&code).map(str::to_owned),
+            code,
             message: message.into(),
             retryable,
             details: None,
@@ -79,4 +84,20 @@ impl CliError {
             format!("Could not write output: {error}"),
         )
     }
+}
+
+/// The fix for errors whose cause has one specific remedy.
+fn hint(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "CLIENT_TS_EXPIRED" | "CLIENT_TS_TOO_FAR_IN_FUTURE" => {
+            "This machine's clock differs from Pascal's; enable automatic time sync. `pascal doctor` measures the offset."
+        }
+        "UNAUTHORIZED" | "TRADING_KEY_INACTIVE" | "TRADING_KEY_EXPIRED" => {
+            "Check the key with `pascal auth check`. Create or renew a trading key in the Pascal web app, then run `pascal auth configure`."
+        }
+        "INSUFFICIENT_COLLATERAL" => {
+            "`pascal account get` shows free collateral; deposit USDC in the Pascal web app to add more."
+        }
+        _ => return None,
+    })
 }

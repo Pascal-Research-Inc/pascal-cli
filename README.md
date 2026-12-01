@@ -205,6 +205,28 @@ keys return `TRADING_KEY_INACTIVE`; expired records return `TRADING_KEY_EXPIRED`
 This is an explicit check, separate from order submission; authorization can
 change afterward. Keep the system clock synchronized.
 
+`pascal doctor` checks everything an order depends on in one read-only command, and
+gives a fix for each problem:
+
+```sh
+pascal doctor
+```
+
+| Check | Fails or warns when |
+|---|---|
+| `api_clock` | the API is unreachable, or this clock is more than 2 seconds off Pascal's (fail) |
+| `credentials` | no usable configuration or environment variables (fail) |
+| `trading_key` | the key is not registered or has expired (fail), or expires within 7 days (warn) |
+| `collateral` | there is no free collateral (warn) |
+| `open_orders` | never; it counts open orders and their markets |
+
+Each check reports `ok`, `warn`, `fail`, or `skipped`, a detail, and a `remedy` for
+anything not ok. `data.ready` is false and the exit status is 1 when any check fails;
+warnings alone do not block trading. The clock matters because writes expire 5,000 ms
+after they are signed, and a drifting clock otherwise shows up only as
+`CLIENT_TS_EXPIRED` or `CLIENT_TS_TOO_FAR_IN_FUTURE` rejections. Agents should run
+`doctor` before trading; MCP exposes it as `pascal_doctor`.
+
 Order commands use the configured owner; an optional `--owner` must match it.
 These commands submit to production:
 
@@ -462,7 +484,9 @@ Failures exit with status 1:
 ```
 
 `code` is Pascal's API error code when the API returned a definite rejection. Otherwise it is a CLI
-code: `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`.
+code: `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`. Errors with
+one known fix also carry a `hint`: clock rejections, unauthorized or expired trading
+keys, and insufficient collateral.
 `INVALID_RESPONSE` means the API returned data the CLI did not expect, such as a
 missing required field. Invalid arguments exit with status 2 and a structured
 `USAGE` error in JSON mode. A write whose outcome is unknown exits with status 5
@@ -520,7 +544,7 @@ For a host that accepts an `mcpServers` configuration:
 ```
 
 The server exposes public market and account reads by default, including history,
-batch reads, `pascal_order_list`, and `pascal_order_status`. Names use the form
+batch reads, `pascal_order_list`, `pascal_order_status`, and `pascal_doctor`. Names use the form
 `pascal_market_search`. Tool input schemas come from the same catalog as
 `pascal schema`, and calls use the same operations as the CLI. Tool definitions
 omit the optional MCP `outputSchema` to keep discovery small; response schemas

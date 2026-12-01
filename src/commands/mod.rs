@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod auth;
+pub mod doctor;
 pub mod markets;
 pub mod orders;
 pub mod schema;
@@ -63,6 +64,7 @@ pub enum CommandResult {
     OrderList(Box<orders::ListResult>),
     OrderStatus(Box<orders::StatusResult>),
     OrderBatch(Box<orders::BatchResult>),
+    Doctor(Box<doctor::DoctorResult>),
     OrderBatchPreview(Success<Vec<orders::Preview>>),
     AuthCheck(Box<auth::CheckResult>),
     OrderPreview(Success<orders::Preview>),
@@ -74,6 +76,7 @@ impl CommandResult {
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::OrderBatch(result) => result.data.exit_code(),
+            Self::Doctor(result) => u8::from(!result.data.ready),
             Self::OrderCancelAll(result) => match &result.data {
                 orders::CancelAllData::AllMarkets(items) => Item::exit_code(items),
                 orders::CancelAllData::Market(_) => 0,
@@ -124,6 +127,12 @@ async fn run_at(
             Ok(CommandResult::Identity(Success::new(identity)))
         }
         Command::Order(_) => execute(&client()?, &mut cli.command, credentials).await,
+        Command::Doctor(_) => {
+            let loaded = Credentials::load(cli.global.config.as_deref());
+            doctor::run(&client()?, loaded.as_ref().map_err(Clone::clone))
+                .await
+                .map(|r| CommandResult::Doctor(Box::new(r)))
+        }
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
         Command::Watch(_) => Err(CliError::usage("watch is a streaming service")),
         Command::Market(_) | Command::Account(_) => {
@@ -314,6 +323,17 @@ pub async fn execute(
             auth::check(client, credentials)
                 .await
                 .map(|result| CommandResult::AuthCheck(Box::new(result)))
+        }
+        // MCP: the server's credentials exist only with --enable-trading.
+        Command::Doctor(_) => {
+            let credentials = credentials.ok_or_else(|| {
+                let mut error = CliError::usage("trading is not enabled on this MCP server");
+                error.hint = Some("Start the server with `pascal mcp --enable-trading`.".into());
+                error
+            });
+            doctor::run(client, credentials)
+                .await
+                .map(|r| CommandResult::Doctor(Box::new(r)))
         }
         Command::Schema(_)
         | Command::Version

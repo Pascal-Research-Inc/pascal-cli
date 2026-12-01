@@ -101,6 +101,7 @@ pub fn write_success(
                 CommandResult::OrderList(r) => orders::open(&r.data.typed),
                 CommandResult::OrderStatus(r) => orders::status(&r.data),
                 CommandResult::OrderBatch(r) => orders::batch(&r.data),
+                CommandResult::Doctor(r) => doctor(&r.data),
                 CommandResult::OrderBatchPreview(r) => {
                     serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
                 }
@@ -129,6 +130,9 @@ pub fn print_error(error: &CliError, format: OutputFormat) -> io::Result<()> {
                 sanitize(&error.message),
                 sanitize(&error.code)
             )?;
+            if let Some(hint) = &error.hint {
+                writeln!(stderr, "hint: {}", sanitize(hint))?;
+            }
             if let Some(details) = &error.details {
                 writeln!(stderr, "Request details: {details}")?;
             }
@@ -206,4 +210,35 @@ pub fn truncate(text: &str, max: usize) -> String {
 /// Display a missing value as `-`.
 pub fn or_dash(value: Option<&str>) -> String {
     value.unwrap_or("-").to_owned()
+}
+
+fn doctor(result: &crate::commands::doctor::Doctor) -> String {
+    use crate::commands::doctor::Status;
+    let status = |status: Status| match status {
+        Status::Ok => "ok",
+        Status::Warn => "warn",
+        Status::Fail => "FAIL",
+        Status::Skipped => "skipped",
+    };
+    let rows: Vec<_> = result
+        .checks
+        .iter()
+        .map(|c| vec![c.name.clone(), status(c.status).into(), c.detail.clone()])
+        .collect();
+    let mut text = table(&["CHECK", "STATUS", "DETAIL"], &rows);
+    let fixes: Vec<_> = result
+        .checks
+        .iter()
+        .filter_map(|c| c.remedy.as_ref().map(|r| format!("{}: {r}\n", c.name)))
+        .collect();
+    if !fixes.is_empty() {
+        text.push_str("\nTo fix\n");
+        text.push_str(&fixes.concat());
+    }
+    text.push_str(if result.ready {
+        "\nReady to trade.\n"
+    } else {
+        "\nNot ready to trade.\n"
+    });
+    text
 }

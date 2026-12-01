@@ -50,6 +50,11 @@ pub struct MarketGetParams {
     pub symbol: Symbol,
 }
 
+/// Doctor takes no inputs; it checks the loaded credentials.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DoctorParams {}
+
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SchemaParams {

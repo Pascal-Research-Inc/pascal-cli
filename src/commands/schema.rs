@@ -6,7 +6,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{IdentityResult, VersionResult, accounts, auth, markets, orders};
+use super::{IdentityResult, VersionResult, accounts, auth, doctor, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
 use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
@@ -20,7 +20,7 @@ use crate::params::orders::{
     PlaceParams,
 };
 use crate::params::{
-    AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
+    AccountParams, CandleParams, DoctorParams, FillsParams, MarketGetParams, MarketListParams,
     MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::response::{Failure, SCHEMA_VERSION, Success};
@@ -127,7 +127,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 38] {
+fn definitions() -> [Definition; 39] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -170,6 +170,7 @@ fn definitions() -> [Definition; 38] {
             &["account", "pnl-movers"],
             true,
         ),
+        Definition::new::<DoctorParams, doctor::DoctorResult>(&["doctor"], true),
         Definition::new::<EmptyParams, VersionResult>(&["version"], false),
         Definition::new::<ConfigureParams, IdentityResult>(&["auth", "configure"], false)
             .mutating(),
