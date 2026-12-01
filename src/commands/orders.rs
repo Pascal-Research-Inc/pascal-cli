@@ -3,6 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use futures_util::future::join_all;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -16,7 +17,8 @@ use crate::{
     error::{Category, CliError},
     models::{Account, Cancellation, Fill, Order, Page, Placement},
     params::orders::{
-        BatchParams, OrderId, OrderListParams, OrderStatusParams, OutcomeParams, PlaceParams,
+        BatchParams, CancelAllParams, MASS_CANCEL_LIMIT, OrderId, OrderListParams,
+        OrderStatusParams, OutcomeParams, PlaceParams,
     },
     params::{Owner, Symbol, require_owner},
     response::{Failure, Item, Success},
@@ -25,7 +27,7 @@ use crate::{
 
 pub type PlaceResult = Success<Raw<Placement>>;
 pub type CancelResult = Success<Raw<Order>>;
-pub type CancelAllResult = Success<Raw<Cancellation>>;
+pub type CancelAllResult = Success<CancelAllData>;
 pub type ListResult = Success<Raw<Vec<Order>>>;
 pub type BatchResult = Success<BatchData>;
 
@@ -39,21 +41,30 @@ pub enum BatchData {
 }
 
 impl BatchData {
-    pub fn failures(&self) -> Vec<&Failure<'static>> {
-        fn failed<T>(items: &[Item<T>]) -> Vec<&Failure<'static>> {
-            items
-                .iter()
-                .filter_map(|item| match item {
-                    Item::Failure(failure) => Some(failure),
-                    Item::Success(_) => None,
-                })
-                .collect()
-        }
+    pub fn failed(&self) -> usize {
         match self {
-            Self::Placements(items) => failed(items),
-            Self::Cancels(items) => failed(items),
+            Self::Placements(items) => Item::failed(items),
+            Self::Cancels(items) => Item::failed(items),
         }
     }
+
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Placements(items) => Item::exit_code(items),
+            Self::Cancels(items) => Item::exit_code(items),
+        }
+    }
+}
+
+/// Orders cancelled in one market, or in every market with open orders.
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum CancelAllData {
+    /// The orders that were resting in the one market.
+    Market(Raw<Cancellation>),
+    /// One response per market that had open orders, like order batch items;
+    /// meta.failed counts the failed markets.
+    AllMarkets(Vec<Item<Raw<Cancellation>>>),
 }
 
 /// Dry-run data: one preview, or one per item for order batch.
@@ -228,7 +239,10 @@ fn check_command(command: &OrderCommand, owner: &Owner) -> String {
             Some(order_id) => format!("status --order-id {order_id}"),
             None => format!("status --client-order-id {}", id(&p.client_order_id)),
         },
-        OrderCommand::CancelAll(p) => format!("list --symbol {}", p.symbol),
+        OrderCommand::CancelAll(p) => match &p.symbol {
+            Some(symbol) => format!("list --symbol {symbol}"),
+            None => "list".into(),
+        },
     };
     format!("pascal order {lookup} --owner {owner}")
 }
@@ -264,6 +278,14 @@ pub async fn execute(
     credentials: &Credentials,
     command: &OrderCommand,
 ) -> Result<CommandResult, CliError> {
+    command.validate()?;
+    if let OrderCommand::CancelAll(params) = command
+        && params.all_markets
+    {
+        return cancel_all_markets(client, credentials, params)
+            .await
+            .map(|r| CommandResult::OrderCancelAll(Box::new(r)));
+    }
     let request = signing::sign(credentials, command, now_ms()?)?;
     let check = check_command(command, &credentials.owner);
     match command {
@@ -277,8 +299,53 @@ pub async fn execute(
             .map(|r| CommandResult::OrderCancel(Box::new(r))),
         OrderCommand::CancelAll(_) => send(client, &request, check)
             .await
-            .map(|r| CommandResult::OrderCancelAll(Box::new(r))),
+            .map(|r| CommandResult::OrderCancelAll(Box::new(r.map(CancelAllData::Market)))),
     }
+}
+
+/// The kill switch. Pascal cancels one market per mass cancel, so this cancels every
+/// market with open orders in the account snapshot, 10 markets per request, with the
+/// requests sent together. Each market reports its own result, so a failed request
+/// never hides the markets that were cancelled.
+async fn cancel_all_markets(
+    client: &Client,
+    credentials: &Credentials,
+    params: &CancelAllParams,
+) -> Result<CancelAllResult, CliError> {
+    let snapshot = snapshot(client, Some(&credentials.owner), None).await?;
+    let mut symbols: Vec<&str> = Vec::new();
+    for order in &snapshot.data.typed.orders {
+        if !symbols.contains(&order.symbol.as_str()) {
+            symbols.push(&order.symbol);
+        }
+    }
+    let timestamp = now_ms()?;
+    let mut requests = Vec::new();
+    let mut checks = Vec::new();
+    for symbol in symbols {
+        let symbol = symbol.parse().map_err(|_| {
+            CliError::new(
+                Category::Api,
+                "INVALID_RESPONSE",
+                "invalid symbol in account orders",
+            )
+        })?;
+        let market = OrderCommand::CancelAll(params.market(symbol));
+        requests.push(signing::sign(credentials, &market, timestamp)?);
+        checks.push(check_command(&market, &credentials.owner));
+    }
+    let sent = requests
+        .chunks(MASS_CANCEL_LIMIT)
+        .zip(checks.chunks(MASS_CANCEL_LIMIT))
+        .map(|(requests, checks)| send_items(client, requests, checks));
+    let items: Vec<_> = join_all(sent).await.into_iter().flatten().collect();
+    let failed = Item::failed(&items);
+    let mut result = Success::fetched(Fetched {
+        data: CancelAllData::AllMarkets(items),
+        freshness: snapshot.freshness,
+    });
+    result.meta.failed = Some(failed);
+    Ok(result)
 }
 
 /// Sign every item with one timestamp and send them in a single request. Each item
@@ -305,7 +372,7 @@ pub async fn execute_batch(
         BatchData::Placements(send_batch(client, &requests, &checks).await?)
     };
     let mut result = Success::new(data);
-    result.meta.failed = Some(result.data.failures().len());
+    result.meta.failed = Some(result.data.failed());
     Ok(result)
 }
 
@@ -348,18 +415,7 @@ async fn send_batch<T: DeserializeOwned>(
     let path = requests[0].path;
     let body = Value::Array(requests.iter().map(|r| r.body[0].clone()).collect());
     match client.write_batch(path, &body).await {
-        Ok(results) => Ok(results
-            .into_iter()
-            .zip(requests.iter().zip(checks))
-            .map(|(result, (request, check))| match result {
-                Ok(fetched) => Item::Success(Success::fetched(fetched)),
-                Err(error) => Item::Failure(Failure::owned(write_error(
-                    error,
-                    &request.reference,
-                    check,
-                ))),
-            })
-            .collect()),
+        Ok(results) => Ok(items(results, requests, checks)),
         // The request itself failed, so every item shares one outcome.
         Err(mut error) => {
             let unknown = uncertain(&error);
@@ -386,6 +442,48 @@ async fn send_batch<T: DeserializeOwned>(
             Err(error)
         }
     }
+}
+
+/// Send one request of items, reporting a failed request as each item's own failure.
+async fn send_items<T: DeserializeOwned>(
+    client: &Client,
+    requests: &[SignedRequest],
+    checks: &[String],
+) -> Vec<Item<T>> {
+    let body = Value::Array(requests.iter().map(|r| r.body[0].clone()).collect());
+    match client.write_batch(requests[0].path, &body).await {
+        Ok(results) => items(results, requests, checks),
+        Err(error) => requests
+            .iter()
+            .zip(checks)
+            .map(|(request, check)| {
+                Item::Failure(Failure::owned(write_error(
+                    error.clone(),
+                    &request.reference,
+                    check,
+                )))
+            })
+            .collect(),
+    }
+}
+
+fn items<T>(
+    results: Vec<Result<Fetched<T>, CliError>>,
+    requests: &[SignedRequest],
+    checks: &[String],
+) -> Vec<Item<T>> {
+    results
+        .into_iter()
+        .zip(requests.iter().zip(checks))
+        .map(|(result, (request, check))| match result {
+            Ok(fetched) => Item::Success(Success::fetched(fetched)),
+            Err(error) => Item::Failure(Failure::owned(write_error(
+                error,
+                &request.reference,
+                check,
+            ))),
+        })
+        .collect()
 }
 
 /// Attach a failed write's public request details. A write that may have applied

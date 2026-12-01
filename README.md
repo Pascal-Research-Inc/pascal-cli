@@ -215,6 +215,7 @@ pascal order place EXAMPLE.ALICE --side bid --price 0.55 --size 10
 pascal order cancel --client-order-id 1764547200000000
 pascal order cancel --order-id 987654321
 pascal order cancel-all EXAMPLE.ALICE
+pascal order cancel-all --all-markets
 ```
 
 Two read-only commands check orders without a key:
@@ -273,9 +274,17 @@ values forbid it. Atomic replacement uses `--replace-client-order-id` and option
 one of `--allow-missing-replace` or `--replace-with-open-size`. Builder attribution
 and market orders are not included in this stage.
 
-`cancel-all` targets **one market**, across all of the owner's trading keys.
-Its timestamp also affects orders in flight; see the
+`cancel-all SYMBOL` cancels the owner's resting orders in **one market**, across
+all of the owner's trading keys. Its timestamp also affects orders in flight; see the
 [public mass-cancel semantics](https://docs.pascal.trade/llms/api.txt#mass-cancel-orders).
+
+`cancel-all --all-markets` is the kill switch. Pascal cancels one market per mass
+cancel, so the CLI reads the account snapshot, sends one mass cancel for every market
+with open orders, 10 markets per request, and sends the requests together. The
+response has one entry per market, in the same form as [batch](#batches) items, and
+the exit status is 1 if any market failed or 5 if any outcome is unknown. A market
+that first gets open orders after the snapshot, which may be cached for up to a
+second, is not included; check with `order list` afterwards.
 
 Requests use the documented production permit format, Ed25519 signatures, the
 local Unix millisecond clock, and a 5,000 ms receive window. Keep the system clock
@@ -359,7 +368,8 @@ pascal order status --client-order-id 1764547200000000 --symbol EXAMPLE.ALICE --
 
 After a place, buy, or sell, `open` or `closed` means the order arrived. After a
 cancel, `open` means the cancel did not apply. After `cancel-all`, the check is
-`order list` for that market. Account snapshots may be cached for up to a second,
+`order list` for that market; with `--all-markets`, each market that failed names
+its own check. Account snapshots may be cached for up to a second,
 so compare `meta.state_time_ms` with `error.details.client_ts_ms` and check again
 if the snapshot predates the write. `not_found` does not prove a rejection, and
 client order IDs are unique only across open orders, so resubmitting after an order

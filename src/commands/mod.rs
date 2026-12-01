@@ -22,7 +22,7 @@ use crate::cli::{
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
 use crate::params::orders::OrderId;
-use crate::response::{SCHEMA_VERSION, Success};
+use crate::response::{Item, SCHEMA_VERSION, Success};
 
 #[derive(Serialize, JsonSchema)]
 pub struct Version {
@@ -69,19 +69,17 @@ pub enum CommandResult {
 }
 
 impl CommandResult {
-    /// Exit status for a successful response: a batch with failed items exits 1, or
-    /// 5 if any item's outcome is unknown, so scripts notice partial failures.
+    /// Exit status for a successful response: a batch or cancel across markets with
+    /// failed items exits 1, or 5 if any outcome is unknown, so scripts notice.
     pub fn exit_code(&self) -> u8 {
-        let Self::OrderBatch(result) = self else {
-            return 0;
-        };
-        result
-            .data
-            .failures()
-            .into_iter()
-            .map(|failure| failure.error().exit_code)
-            .max()
-            .unwrap_or(0)
+        match self {
+            Self::OrderBatch(result) => result.data.exit_code(),
+            Self::OrderCancelAll(result) => match &result.data {
+                orders::CancelAllData::AllMarkets(items) => Item::exit_code(items),
+                orders::CancelAllData::Market(_) => 0,
+            },
+            _ => 0,
+        }
     }
 }
 

@@ -361,11 +361,22 @@ impl CancelParams {
     }
 }
 
+/// The most markets one mass-cancel request accepts.
+pub const MASS_CANCEL_LIMIT: usize = 10;
+
 #[derive(Debug, Clone, Args, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[command(group(clap::ArgGroup::new("scope").required(true)))]
+#[schemars(extend("oneOf" = [{"required":["symbol"],"properties":{"all_markets":{"const":false}}},{"required":["all_markets"],"properties":{"all_markets":{"const":true},"symbol":{"type":"null"}}}]))]
 pub struct CancelAllParams {
     /// Cancel the owner's resting orders in this one market, across all trading keys.
-    pub symbol: Symbol,
+    #[arg(group = "scope")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<Symbol>,
+    /// Cancel resting orders in every market where the account has open orders.
+    #[arg(long, group = "scope")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_markets: bool,
     /// Account owner; defaults to the configured owner and must match it.
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -374,6 +385,27 @@ pub struct CancelAllParams {
     #[serde(skip)]
     #[schemars(skip)]
     pub write: WriteOptions,
+}
+
+impl CancelAllParams {
+    pub fn validate(&self) -> Result<(), CliError> {
+        if self.symbol.is_some() == self.all_markets {
+            return Err(CliError::usage(
+                "use exactly one of SYMBOL or --all-markets",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The single-market cancel sent for one market of an --all-markets cancel.
+    pub fn market(&self, symbol: Symbol) -> Self {
+        Self {
+            symbol: Some(symbol),
+            all_markets: false,
+            owner: self.owner.clone(),
+            write: WriteOptions::default(),
+        }
+    }
 }
 
 /// Open orders for one account, optionally in one market.

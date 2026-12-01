@@ -215,7 +215,7 @@ pub enum OrderCommand {
     Place(PlaceParams),
     /// Cancel one order by client ID or exchange ID
     Cancel(CancelParams),
-    /// Cancel all of the owner's resting orders in one market, across all trading keys
+    /// Cancel the owner's resting orders in one market, or in every market with --all-markets
     CancelAll(CancelAllParams),
 }
 
@@ -272,7 +272,7 @@ impl OrderCommand {
             }
             Self::Place(p) => p.validate(),
             Self::Cancel(p) => p.validate(),
-            Self::CancelAll(_) => Ok(()),
+            Self::CancelAll(p) => p.validate(),
         }
     }
 }

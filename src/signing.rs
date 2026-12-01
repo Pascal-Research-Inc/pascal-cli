@@ -121,7 +121,14 @@ pub fn permit(
             bytes[88..96].copy_from_slice(&id.value().to_le_bytes());
         }
         OrderCommand::CancelAll(p) => {
-            let symbol = p.symbol.as_str().as_bytes();
+            let symbol = p.symbol.as_ref().ok_or_else(|| {
+                CliError::new(
+                    Category::Internal,
+                    "CANCEL_ALL",
+                    "--all-markets is signed as one cancel per market",
+                )
+            })?;
+            let symbol = symbol.as_str().as_bytes();
             bytes[88..88 + symbol.len()].copy_from_slice(symbol);
         }
         OrderCommand::Buy(_) | OrderCommand::Sell(_) => unreachable!("signed as place orders"),

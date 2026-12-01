@@ -33,6 +33,14 @@ impl<T> Success<T> {
         result.meta.freshness = fetched.freshness;
         result
     }
+
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Success<U> {
+        Success {
+            ok: self.ok,
+            data: f(self.data),
+            meta: self.meta,
+        }
+    }
 }
 
 /// Response metadata. Freshness values retain the API's exact string encoding.
@@ -100,4 +108,27 @@ impl<'a> Failure<'a> {
 pub enum Item<T> {
     Success(Success<T>),
     Failure(Failure<'static>),
+}
+
+impl<T> Item<T> {
+    pub fn failure(&self) -> Option<&Failure<'static>> {
+        match self {
+            Self::Failure(failure) => Some(failure),
+            Self::Success(_) => None,
+        }
+    }
+
+    pub fn failed(items: &[Self]) -> usize {
+        items.iter().filter_map(Self::failure).count()
+    }
+
+    /// 0 when every item succeeded, 1 when any failed, 5 when any outcome is unknown.
+    pub fn exit_code(items: &[Self]) -> u8 {
+        items
+            .iter()
+            .filter_map(Self::failure)
+            .map(|failure| failure.error().exit_code)
+            .max()
+            .unwrap_or(0)
+    }
 }

@@ -97,7 +97,7 @@ pub fn write_success(
                 }
                 CommandResult::OrderPlace(r) => orders::placed(&r.data.typed),
                 CommandResult::OrderCancel(r) => orders::order(&r.data.typed),
-                CommandResult::OrderCancelAll(r) => orders::cancelled(&r.data.typed),
+                CommandResult::OrderCancelAll(r) => orders::cancel_all(&r.data),
                 CommandResult::OrderList(r) => orders::open(&r.data.typed),
                 CommandResult::OrderStatus(r) => orders::status(&r.data),
                 CommandResult::OrderBatch(r) => orders::batch(&r.data),
