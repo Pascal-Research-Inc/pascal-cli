@@ -217,6 +217,28 @@ pascal order cancel --order-id 987654321
 pascal order cancel-all EXAMPLE.ALICE
 ```
 
+Two read-only commands check orders without a key:
+
+```sh
+pascal order list --symbol EXAMPLE.ALICE
+pascal order status --client-order-id 1764547200000000 --symbol EXAMPLE.ALICE
+```
+
+`order list` returns the account's open orders. `order status` looks up one order by
+`--client-order-id` or `--order-id`. Pascal has no endpoint for fetching one order,
+so it reads the account snapshot and the newest 500 fills together and reports:
+
+- `open`: resting on the book, with the order and its fills so far.
+- `closed`: no longer open, with its fills and the contracts filled. The CLI cannot
+  tell a full fill from a partial fill that was later cancelled or expired.
+- `not_found`: neither open nor in the newest fills. It may have been rejected,
+  cancelled before filling, or never received; this does not prove a rejection.
+
+Pass `--symbol` so other markets do not crowd the order's fills out of the page. When
+older fills exist, `data.next_cursor` continues the search with `account fills
+--before-cursor`. Fills from more than one exchange order mean the client order ID
+was reused, and `data.order_ids` lists them all.
+
 Order inputs, local credentials, and the owner match are checked before
 confirmation. An interactive terminal shows the owner, signer, and operation,
 then asks for confirmation. The same loaded key is used for submission. Scripts
@@ -287,23 +309,24 @@ an order.
 ### Uncertain write outcomes
 
 Writes are never retried or redirected. A timeout, lost acknowledgement, or
-unreadable response returns `WRITE_OUTCOME_UNKNOWN` with `retryable: false`.
-The operation may already have applied. Errors include public request details
-(owner, parameters, timestamp, and receive window) in `error.details`; table mode
-prints the same details on stderr. Private keys and signatures are excluded.
+unreadable response returns `WRITE_OUTCOME_UNKNOWN` with `retryable: false` and exit
+status 5. The operation may already have applied. Errors include public request
+details (owner, parameters, timestamp, and receive window) in `error.details`; table
+mode prints the same details on stderr. Private keys and signatures are excluded.
 
-Inspect account state and fills using the original owner, symbol, and client ID:
+`error.details.check_command` is the command that checks the write, for example:
 
 ```sh
-pascal account get --owner OWNER --symbol EXAMPLE.ALICE -o json
-pascal account fills --owner OWNER --symbol EXAMPLE.ALICE -o json
+pascal order status --client-order-id 1764547200000000 --symbol EXAMPLE.ALICE --owner OWNER
 ```
 
-Snapshots may be cached, and fills may require pagination. An absent order in one
-snapshot does not prove rejection: it may have filled or already closed. Client
-order IDs are unique across open orders, so resubmitting after an order closes
-can create another order. Reconcile the original request before deciding on
-another write; the CLI does not automatically resolve ambiguous outcomes.
+After a place, buy, or sell, `open` or `closed` means the order arrived. After a
+cancel, `open` means the cancel did not apply. After `cancel-all`, the check is
+`order list` for that market. Account snapshots may be cached for up to a second,
+so compare `meta.state_time_ms` with `error.details.client_ts_ms` and check again
+if the snapshot predates the write. `not_found` does not prove a rejection, and
+client order IDs are unique only across open orders, so resubmitting after an order
+closes can create another one. The CLI never resolves an uncertain write by itself.
 
 ### Controlled integration test
 
@@ -331,14 +354,13 @@ submit the same operation and confirm the terminal prompt:
 
 ```sh
 pascal order place "$test_symbol" --owner "$test_owner" --side bid --price "$test_price" --size 1 --client-order-id "$test_client_order_id" --post-only
-pascal account get --owner "$test_owner" --symbol "$test_symbol" -o json
-pascal account fills --owner "$test_owner" --symbol "$test_symbol" -o json
+pascal order status --owner "$test_owner" --client-order-id "$test_client_order_id" --symbol "$test_symbol" -o json
 pascal order cancel --owner "$test_owner" --client-order-id "$test_client_order_id"
-pascal account get --owner "$test_owner" --symbol "$test_symbol" -o json
-pascal account fills --owner "$test_owner" --symbol "$test_symbol" -o json
+pascal order status --owner "$test_owner" --client-order-id "$test_client_order_id" --symbol "$test_symbol" -o json
 ```
 
-Inspect records for that client order ID and retain the results. Cancel only that
+Check that the order was open before the cancel and not open after it, and retain
+the results. Cancel only that
 order; `cancel-all` would affect unrelated orders in the market. If it has already
 filled or closed, cancellation may return not found. For an unknown outcome,
 follow the reconciliation guidance above instead of resubmitting. Refresh cached
@@ -375,7 +397,8 @@ Failures exit with status 1:
 code: `TIMEOUT`, `NETWORK_ERROR`, `INVALID_RESPONSE`, or `HTTP_<status>`.
 `INVALID_RESPONSE` means the API returned data the CLI did not expect, such as a
 missing required field. Invalid arguments exit with status 2 and a structured
-`USAGE` error in JSON mode. In table mode, errors are text on stderr; JSON
+`USAGE` error in JSON mode. A write whose outcome is unknown exits with status 5
+(see [Uncertain write outcomes](#uncertain-write-outcomes)). In table mode, errors are text on stderr; JSON
 responses, including failures, use stdout. Help and `--version` are text exceptions.
 
 Requests use Pascal's production API at `https://data.pascal.trade` with a 15-second
@@ -426,8 +449,8 @@ For a host that accepts an `mcpServers` configuration:
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
 ```
 
-The server exposes public market and account reads by default, including history
-and batch reads. Names use the form
+The server exposes public market and account reads by default, including history,
+batch reads, `pascal_order_list`, and `pascal_order_status`. Names use the form
 `pascal_market_search`. Tool input schemas come from the same catalog as
 `pascal schema`, and calls use the same operations as the CLI. Tool definitions
 omit the optional MCP `outputSchema` to keep discovery small; response schemas

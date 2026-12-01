@@ -1,4 +1,5 @@
-//! Signed, single-item order writes. Unknown outcomes are never automatically retried.
+//! Signed, single-item order writes, and public order lookups. Unknown outcomes are
+//! never automatically retried.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,12 +10,13 @@ use serde_json::Value;
 
 use super::CommandResult;
 use crate::{
-    api::{Client, Raw},
+    api::{Client, Fetched, Raw},
     cli::OrderCommand,
     credentials::Credentials,
     error::{Category, CliError},
-    models::{Cancellation, Order, Placement},
-    params::orders::PlaceParams,
+    models::{Account, Cancellation, Fill, Order, Page, Placement},
+    params::orders::{OrderId, OrderListParams, OrderStatusParams, OutcomeParams, PlaceParams},
+    params::{Owner, Symbol, require_owner},
     response::Success,
     signing,
 };
@@ -22,6 +24,176 @@ use crate::{
 pub type PlaceResult = Success<Raw<Placement>>;
 pub type CancelResult = Success<Raw<Order>>;
 pub type CancelAllResult = Success<Raw<Cancellation>>;
+pub type ListResult = Success<Raw<Vec<Order>>>;
+pub type StatusResult = Success<OrderStatus>;
+
+/// Fills checked by `order status`: the newest page, at the API's largest size.
+const STATUS_FILLS: u32 = 500;
+
+/// Where one order stands. Pascal has no endpoint for looking up an order, so this
+/// combines the account snapshot's open orders with the newest page of fills.
+#[derive(Serialize, JsonSchema)]
+pub struct OrderStatus {
+    /// open: resting on the book. closed: no longer open, with fills. not_found:
+    /// neither open nor in the newest fills, which does not prove it was rejected.
+    pub status: State,
+    /// The open order; present when status is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<Raw<Order>>,
+    /// Contracts filled: the open order's total, otherwise the sum of matching fills.
+    pub filled_contracts: String,
+    /// Matching fills from the newest page, newest first.
+    pub fills: Vec<Raw<Fill>>,
+    /// Exchange order IDs of the matching fills; more than one means the client order ID was reused.
+    pub order_ids: Vec<String>,
+    /// Present when older fills exist; continue with account fills --before-cursor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Open,
+    Closed,
+    NotFound,
+}
+
+pub async fn list(client: &Client, params: &OrderListParams) -> Result<ListResult, CliError> {
+    let fetched = snapshot(client, params.owner.as_ref(), params.symbol.as_ref()).await?;
+    let Raw { mut json, typed } = fetched.data;
+    Ok(Success::fetched(Fetched {
+        data: Raw {
+            json: json["orders"].take(),
+            typed: typed.orders,
+        },
+        freshness: fetched.freshness,
+    }))
+}
+
+pub async fn status(client: &Client, params: &OrderStatusParams) -> Result<StatusResult, CliError> {
+    params.validate()?;
+    let owner = require_owner(params.owner.as_ref())?;
+    let mut query = vec![("limit", STATUS_FILLS.to_string())];
+    if let Some(symbol) = &params.symbol {
+        query.push(("symbols", symbol.to_string()));
+    }
+    let fills_path = format!("/api/v1/accounts/{owner}/fills");
+    let (account, fills) = tokio::try_join!(
+        snapshot(client, Some(owner), params.symbol.as_ref()),
+        client.query::<Raw<Page<Fill>>>(&fills_path, &query),
+    )?;
+    let client_id = params.client_order_id.as_ref().map(OrderId::as_str);
+    let order_id = params.order_id.as_ref().map(OrderId::as_str);
+    let Raw { mut json, typed } = account.data;
+    let order = split(json["orders"].take(), typed.orders)
+        .into_iter()
+        .find(|o| {
+            client_id == Some(o.typed.client_order_id.as_str())
+                || order_id == Some(o.typed.id.as_str())
+        });
+    // An open order's fills match its exchange ID, which is never reused.
+    let exchange_id = order
+        .as_ref()
+        .map(|o| o.typed.id.clone())
+        .or(order_id.map(str::to_owned));
+    let Raw { mut json, typed } = fills.data;
+    let fills: Vec<_> = split(json["items"].take(), typed.items)
+        .into_iter()
+        .filter(|f| match &exchange_id {
+            Some(id) => &f.typed.order_id == id,
+            None => client_id == Some(f.typed.client_order_id.as_str()),
+        })
+        .collect();
+    let mut order_ids = Vec::new();
+    for fill in &fills {
+        if !order_ids.contains(&fill.typed.order_id) {
+            order_ids.push(fill.typed.order_id.clone());
+        }
+    }
+    let filled_contracts = match &order {
+        Some(order) => order.typed.size_filled.clone(),
+        None => fills
+            .iter()
+            .map(|f| f.typed.fill_size.parse::<u128>().unwrap_or_default())
+            .sum::<u128>()
+            .to_string(),
+    };
+    let status = match (&order, fills.is_empty()) {
+        (Some(_), _) => State::Open,
+        (None, false) => State::Closed,
+        (None, true) => State::NotFound,
+    };
+    Ok(Success::fetched(Fetched {
+        data: OrderStatus {
+            status,
+            order,
+            filled_contracts,
+            fills,
+            order_ids,
+            next_cursor: typed.next_cursor,
+        },
+        freshness: account.freshness,
+    }))
+}
+
+async fn snapshot(
+    client: &Client,
+    owner: Option<&Owner>,
+    symbol: Option<&Symbol>,
+) -> Result<Fetched<Raw<Account>>, CliError> {
+    let owner = require_owner(owner)?;
+    let query: Vec<_> = symbol
+        .map(|s| ("symbol", s.to_string()))
+        .into_iter()
+        .collect();
+    client
+        .query(&format!("/api/v1/accounts/{owner}"), &query)
+        .await
+}
+
+/// Pair each raw JSON item with its typed view.
+fn split<T>(json: Value, typed: Vec<T>) -> Vec<Raw<T>> {
+    let Value::Array(items) = json else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .zip(typed)
+        .map(|(json, typed)| Raw { json, typed })
+        .collect()
+}
+
+/// The command that shows whether an uncertain write applied.
+fn check_command(command: &OrderCommand, owner: &Owner) -> String {
+    let id = |id: &Option<OrderId>| id.as_ref().map_or("", OrderId::as_str).to_owned();
+    let lookup = match command {
+        OrderCommand::Buy(OutcomeParams {
+            client_order_id,
+            symbol,
+            ..
+        })
+        | OrderCommand::Sell(OutcomeParams {
+            client_order_id,
+            symbol,
+            ..
+        })
+        | OrderCommand::Place(PlaceParams {
+            client_order_id,
+            symbol,
+            ..
+        }) => format!(
+            "status --client-order-id {} --symbol {symbol}",
+            id(client_order_id)
+        ),
+        OrderCommand::Cancel(p) => match &p.order_id {
+            Some(order_id) => format!("status --order-id {order_id}"),
+            None => format!("status --client-order-id {}", id(&p.client_order_id)),
+        },
+        OrderCommand::CancelAll(p) => format!("list --symbol {}", p.symbol),
+    };
+    format!("pascal order {lookup} --owner {owner}")
+}
 
 /// Locally validated order parameters. This does not establish exchange acceptance.
 #[derive(Serialize, JsonSchema)]
@@ -68,16 +240,17 @@ pub async fn execute(
     )
     .map_err(|_| CliError::new(Category::Internal, "CLOCK", "timestamp overflow"))?;
     let request = signing::sign(credentials, command, timestamp)?;
+    let check = check_command(command, &credentials.owner);
     match command {
         OrderCommand::Buy(_) | OrderCommand::Sell(_) | OrderCommand::Place(_) => {
-            send(client, &request)
+            send(client, &request, check)
                 .await
                 .map(|r| CommandResult::OrderPlace(Box::new(r)))
         }
-        OrderCommand::Cancel(_) => send(client, &request)
+        OrderCommand::Cancel(_) => send(client, &request, check)
             .await
             .map(|r| CommandResult::OrderCancel(Box::new(r))),
-        OrderCommand::CancelAll(_) => send(client, &request)
+        OrderCommand::CancelAll(_) => send(client, &request, check)
             .await
             .map(|r| CommandResult::OrderCancelAll(Box::new(r))),
     }
@@ -86,6 +259,7 @@ pub async fn execute(
 async fn send<T: DeserializeOwned>(
     client: &Client,
     request: &signing::SignedRequest,
+    check: String,
 ) -> Result<Success<T>, CliError> {
     match client.write(request.path, &request.body).await {
         Ok(fetched) => Ok(Success::fetched(fetched)),
@@ -97,9 +271,11 @@ async fn send<T: DeserializeOwned>(
                 || error.code == "INVALID_RESPONSE"
             {
                 details["cause_code"] = error.code.clone().into();
+                details["check_command"] = check.into();
                 error.category = Category::UnknownOutcome;
                 error.code = "WRITE_OUTCOME_UNKNOWN".into();
-                error.message = "The write may have applied. Inspect account orders and fills using the request details before submitting another write; absence from one cached snapshot is not proof of rejection.".into();
+                error.message = "The write may have applied. Check it with details.check_command before any other write; an order missing from one snapshot is not proof it was rejected.".into();
+                error.exit_code = 5;
             }
             error.retryable = false;
             error.details = Some(Box::new(details));

@@ -374,3 +374,53 @@ pub struct CancelAllParams {
     #[schemars(skip)]
     pub write: WriteOptions,
 }
+
+/// Open orders for one account, optionally in one market.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrderListParams {
+    /// Account owner; defaults to the configured account.
+    #[arg(long)]
+    pub owner: Option<Owner>,
+    /// Only list orders in this market.
+    #[arg(long)]
+    pub symbol: Option<Symbol>,
+}
+
+/// Look up one order by client or exchange ID.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("oneOf" = [{"required":["client_order_id"],"properties":{"client_order_id":{"type":"string"},"order_id":{"type":"null"}}},{"required":["order_id"],"properties":{"order_id":{"type":"string"},"client_order_id":{"type":"null"}}}]))]
+pub struct OrderStatusParams {
+    /// Account owner; defaults to the configured account.
+    #[arg(long)]
+    pub owner: Option<Owner>,
+    /// Client-assigned order ID; use exactly one ID option.
+    #[arg(
+        long,
+        required_unless_present = "order_id",
+        conflicts_with = "order_id"
+    )]
+    pub client_order_id: Option<OrderId>,
+    /// Exchange-assigned order ID; use exactly one ID option.
+    #[arg(
+        long,
+        required_unless_present = "client_order_id",
+        conflicts_with = "client_order_id"
+    )]
+    pub order_id: Option<OrderId>,
+    /// The order's market; narrows both reads, so recent fills are not crowded out.
+    #[arg(long)]
+    pub symbol: Option<Symbol>,
+}
+
+impl OrderStatusParams {
+    pub fn validate(&self) -> Result<(), CliError> {
+        if self.client_order_id.is_some() == self.order_id.is_some() {
+            return Err(CliError::usage(
+                "use exactly one of --client-order-id or --order-id",
+            ));
+        }
+        Ok(())
+    }
+}

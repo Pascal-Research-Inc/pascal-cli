@@ -175,7 +175,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     let described = |value: &Value| value["description"].as_str().is_some_and(|d| !d.is_empty());
     for command in commands {
         let name = command["command"].as_str().expect("command name");
-        let trading = name.starts_with("order ");
+        let trading = name.starts_with("order ") && !matches!(name, "order list" | "order status");
         assert!(command.get("response").is_none());
         for key in ["input", "output"] {
             jsonschema::validator_for(&command[key]).expect("valid standalone schema");

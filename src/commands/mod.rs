@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::api::{Client, READ_URL};
-use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand};
+use crate::cli::{AccountCommand, AuthCommand, Cli, Command, MarketCommand, OrderGroup, OrderRead};
 use crate::credentials::{self, Credentials, Identity};
 use crate::error::CliError;
 use crate::params::orders::OrderId;
@@ -58,6 +58,8 @@ pub enum CommandResult {
     OrderPlace(Box<orders::PlaceResult>),
     OrderCancel(Box<orders::CancelResult>),
     OrderCancelAll(Box<orders::CancelAllResult>),
+    OrderList(Box<orders::ListResult>),
+    OrderStatus(Box<orders::StatusResult>),
     AuthCheck(Box<auth::CheckResult>),
     OrderPreview(Success<orders::Preview>),
 }
@@ -120,13 +122,13 @@ pub fn resolve_defaults(
     credentials: Option<&Credentials>,
     config: Option<&Path>,
 ) -> Result<(), CliError> {
-    if let Command::Order(order) = command
+    if let Command::Order(OrderGroup::Write(order)) = command
         && let Some(id) = order.client_order_id_mut()
         && id.is_none()
     {
         *id = Some(OrderId::generate()?);
     }
-    let order = matches!(command, Command::Order(_));
+    let order = matches!(command, Command::Order(OrderGroup::Write(_)));
     let Some(owner) = command.owner_mut() else {
         return Ok(());
     };
@@ -208,10 +210,16 @@ pub async fn execute(
                 .await
                 .map(|r| CommandResult::AccountPnlMovers(Box::new(r))),
         },
-        Command::Order(command) if command.write().dry_run => {
+        Command::Order(OrderGroup::Read(OrderRead::List(p))) => orders::list(client, p)
+            .await
+            .map(|r| CommandResult::OrderList(Box::new(r))),
+        Command::Order(OrderGroup::Read(OrderRead::Status(p))) => orders::status(client, p)
+            .await
+            .map(|r| CommandResult::OrderStatus(Box::new(r))),
+        Command::Order(OrderGroup::Write(command)) if command.write().dry_run => {
             orders::preview(command).map(CommandResult::OrderPreview)
         }
-        Command::Order(command) => {
+        Command::Order(OrderGroup::Write(command)) => {
             let credentials =
                 credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;
             orders::execute(client, credentials, command).await

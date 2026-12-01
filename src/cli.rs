@@ -5,7 +5,8 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
+use serde_json::Value;
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -18,7 +19,8 @@ use crate::params::history::{
     ResolutionsParams, ResolvedMarketsParams,
 };
 use crate::params::orders::{
-    CancelAllParams, CancelParams, OrderId, OutcomeParams, PlaceParams, WriteOptions,
+    CancelAllParams, CancelParams, OrderId, OrderListParams, OrderStatusParams, OutcomeParams,
+    PlaceParams, WriteOptions,
 };
 use crate::params::{
     AccountParams, CandleParams, FillsParams, MarketGetParams, MarketListParams,
@@ -76,9 +78,9 @@ pub enum Command {
     /// Configure or inspect a local trading identity
     #[command(subcommand)]
     Auth(AuthCommand),
-    /// Buy, sell, place, or cancel orders using the configured trading key
+    /// Buy, sell, place, or cancel orders with the configured trading key, or check them
     #[command(subcommand)]
-    Order(OrderCommand),
+    Order(OrderGroup),
     /// Stream public WebSocket snapshots and updates; no credentials required
     #[command(subcommand)]
     Watch(WatchCommand),
@@ -104,7 +106,9 @@ impl Command {
             Self::Account(AccountCommand::Resolutions(p)) => &mut p.owner,
             Self::Account(AccountCommand::Pnl(p)) => &mut p.owner,
             Self::Account(AccountCommand::PnlMovers(p)) => &mut p.owner,
-            Self::Order(command) => command.owner_mut(),
+            Self::Order(OrderGroup::Write(command)) => command.owner_mut(),
+            Self::Order(OrderGroup::Read(OrderRead::List(p))) => &mut p.owner,
+            Self::Order(OrderGroup::Read(OrderRead::Status(p))) => &mut p.owner,
             Self::Watch(WatchCommand::Account(p)) => &mut p.owner,
             _ => return None,
         })
@@ -129,6 +133,44 @@ pub struct McpParams {
     #[arg(long)]
     #[serde(default)]
     pub enable_trading: bool,
+}
+
+/// The `order` commands: signed writes, then public reads that check orders.
+#[derive(Debug, Subcommand)]
+pub enum OrderGroup {
+    #[command(flatten)]
+    Write(OrderCommand),
+    #[command(flatten)]
+    Read(OrderRead),
+}
+
+impl<'de> Deserialize<'de> for OrderGroup {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Dispatch on the operation name so parameter errors stay specific.
+        let value = Value::deserialize(deserializer)?;
+        let read = value.as_object().is_some_and(|operation| {
+            operation.contains_key("list") || operation.contains_key("status")
+        });
+        let group = if read {
+            OrderRead::deserialize(value).map(Self::Read)
+        } else {
+            OrderCommand::deserialize(value).map(Self::Write)
+        };
+        group.map_err(de::Error::custom)
+    }
+}
+
+/// Order lookups from the public account snapshot and fills. No key is needed.
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OrderRead {
+    /// List open orders, optionally in one market
+    List(OrderListParams),
+    /// Check whether an order is open, closed with fills, or not found
+    #[command(after_help = "Examples:
+  pascal order status --client-order-id 1796093619720711 --symbol EXAMPLE.ALICE
+  pascal order status --order-id 987654321")]
+    Status(OrderStatusParams),
 }
 
 #[derive(Debug, Subcommand, Deserialize, Serialize, JsonSchema)]

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-use pascal_cli::cli::{self, Cli};
+use pascal_cli::cli::{self, Cli, OrderGroup};
 use pascal_cli::commands;
 use pascal_cli::credentials::{Credentials, Identity};
 use pascal_cli::error::CliError;
@@ -76,7 +76,7 @@ async fn main() -> ExitCode {
 
 /// Load credentials and confirm an order write before anything is signed.
 fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
-    let cli::Command::Order(command) = &cli.command else {
+    let cli::Command::Order(OrderGroup::Write(command)) = &cli.command else {
         return Ok(None);
     };
     if command.write().dry_run {
@@ -86,7 +86,7 @@ fn prepare_order(cli: &mut Cli) -> Result<Option<Credentials>, CliError> {
     let config = cli.global.config.as_deref();
     let credentials = Credentials::load(config)?;
     commands::resolve_defaults(&mut cli.command, Some(&credentials), config)?;
-    if let cli::Command::Order(command) = &cli.command {
+    if let cli::Command::Order(OrderGroup::Write(command)) = &cli.command {
         authorize(command, &credentials.identity())?;
     }
     Ok(Some(credentials))

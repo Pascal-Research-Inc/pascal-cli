@@ -5,7 +5,7 @@ use std::time::Duration;
 use clap::Parser;
 use pascal_cli::{
     api::Client,
-    cli::{Cli, Command, OrderCommand},
+    cli::{Cli, Command, OrderCommand, OrderGroup},
     commands,
     credentials::{Credentials, Source},
     mcp::Server,
@@ -277,7 +277,7 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
             .expect(1)
             .mount(&server)
             .await;
-        let mut command = Command::Order(place());
+        let mut command = Command::Order(OrderGroup::Write(place()));
         let error = match commands::execute(
             &client(&server, Duration::from_secs(1)),
             &mut command,
@@ -290,10 +290,12 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
         };
         assert_eq!(error.code, code);
         assert!(!error.retryable);
-        assert_eq!(
-            error.details.as_ref().expect("reference")["parameters"]["client_order_id"],
-            "42"
-        );
+        let details = error.details.as_ref().expect("reference");
+        assert_eq!(details["parameters"]["client_order_id"], "42");
+        // Only an uncertain write points to a check and exits 5.
+        let unknown = code == "WRITE_OUTCOME_UNKNOWN";
+        assert_eq!(error.exit_code, if unknown { 5 } else { 1 });
+        assert_eq!(details.get("check_command").is_some(), unknown);
         let text = serde_json::to_string(&error).expect("error JSON");
         assert!(!text.contains("signature") && !text.contains("private_key"));
         assert_eq!(server.received_requests().await.expect("requests").len(), 1);
@@ -307,7 +309,7 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
         .await;
     let error = match commands::execute(
         &client(&server, Duration::from_millis(30)),
-        &mut Command::Order(place()),
+        &mut Command::Order(OrderGroup::Write(place())),
         Some(&credentials()),
     )
     .await
@@ -317,6 +319,82 @@ async fn rejected_and_uncertain_writes_are_never_marked_retryable_or_retried() {
     };
     assert_eq!(error.code, "WRITE_OUTCOME_UNKNOWN");
     assert!(!error.retryable);
+}
+
+#[tokio::test]
+async fn uncertain_writes_name_the_command_that_checks_them() {
+    for (args, endpoint, check) in [
+        (
+            vec![
+                "place",
+                SYMBOL,
+                "--side",
+                "bid",
+                "--price",
+                "0.5",
+                "--size",
+                "1",
+                "--client-order-id",
+                "42",
+            ],
+            "/api/v1/orders",
+            format!("pascal order status --client-order-id 42 --symbol {SYMBOL} --owner {OWNER}"),
+        ),
+        (
+            vec![
+                "buy",
+                SYMBOL,
+                "--outcome",
+                "no",
+                "--price",
+                "0.3",
+                "--size",
+                "1",
+                "--client-order-id",
+                "43",
+            ],
+            "/api/v1/orders",
+            format!("pascal order status --client-order-id 43 --symbol {SYMBOL} --owner {OWNER}"),
+        ),
+        (
+            vec!["cancel", "--client-order-id", "42"],
+            "/api/v1/cancels",
+            format!("pascal order status --client-order-id 42 --owner {OWNER}"),
+        ),
+        (
+            vec!["cancel", "--order-id", "987654321"],
+            "/api/v1/cancels",
+            format!("pascal order status --order-id 987654321 --owner {OWNER}"),
+        ),
+        (
+            vec!["cancel-all", SYMBOL],
+            "/api/v1/mass-cancels",
+            format!("pascal order list --symbol {SYMBOL} --owner {OWNER}"),
+        ),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let mut cli =
+            Cli::try_parse_from([&["pascal", "order"], &args[..]].concat()).expect("order");
+        let error = match commands::execute(
+            &client(&server, Duration::from_secs(1)),
+            &mut cli.command,
+            Some(&credentials()),
+        )
+        .await
+        {
+            Err(error) => error,
+            Ok(_) => panic!("expected an unknown outcome"),
+        };
+        assert_eq!(error.code, "WRITE_OUTCOME_UNKNOWN");
+        assert_eq!(error.exit_code, 5);
+        assert_eq!(error.details.expect("details")["check_command"], check);
+    }
 }
 
 #[tokio::test]
@@ -502,7 +580,7 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
     );
     assert_eq!(server.received_requests().await.expect("requests").len(), 1);
     // Submit the previewed order unchanged.
-    let Command::Order(OrderCommand::Place(params)) = &mut cli.command else {
+    let Command::Order(OrderGroup::Write(OrderCommand::Place(params))) = &mut cli.command else {
         panic!("place")
     };
     params.write.dry_run = false;

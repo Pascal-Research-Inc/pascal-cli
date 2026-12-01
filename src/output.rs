@@ -98,6 +98,8 @@ pub fn write_success(
                 CommandResult::OrderPlace(r) => orders::placed(&r.data.typed),
                 CommandResult::OrderCancel(r) => orders::order(&r.data.typed),
                 CommandResult::OrderCancelAll(r) => orders::cancelled(&r.data.typed),
+                CommandResult::OrderList(r) => orders::open(&r.data.typed),
+                CommandResult::OrderStatus(r) => orders::status(&r.data),
                 CommandResult::Version(result) => details(&[
                     ("Version", result.data.version.clone()),
                     ("JSON schema", result.data.schema_version.to_string()),
