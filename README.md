@@ -8,7 +8,10 @@ testing, and generating schemas require only this repository and public dependen
 Read market data, account snapshots, and account history through Pascal's public
 API. These commands require no credentials. Agents can use the same operations
 through the built-in MCP server. Order writes use an explicitly configured trading
-key; MCP trading is opt-in.
+key; MCP trading is opt-in. AI agents should start with `pascal agent context`, which
+prints a short guide to calling the CLI, units, Yes and No orders, the safe trading
+loop, and recovery; it is built into the binary, so it always matches the installed
+version.
 
 ## Installation
 
@@ -497,7 +500,8 @@ missing required field. Invalid arguments exit with status 2 and a structured
 (see [Uncertain write outcomes](#uncertain-write-outcomes)). A batch with failed
 items returns `ok: true` and exits with status 1, or 5 when an item's outcome is
 unknown (see [Batches](#batches)). In table mode, errors are text on stderr; JSON
-responses, including failures, use stdout. Help and `--version` are text exceptions.
+responses, including failures, use stdout. Help, `--version`, and `agent context` are
+text exceptions.
 
 Requests use Pascal's production API at `https://data.pascal.trade` with a 15-second
 timeout, which `--timeout` or `PASCAL_CLI_TIMEOUT` overrides. REST requests are not retried.

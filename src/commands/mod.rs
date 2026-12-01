@@ -134,6 +134,7 @@ async fn run_at(
                 .map(|r| CommandResult::Doctor(Box::new(r)))
         }
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
+        Command::Agent(_) => Err(CliError::usage("agent context prints text")),
         Command::Watch(_) => Err(CliError::usage("watch is a streaming service")),
         Command::Market(_) | Command::Account(_) => {
             execute(&client()?, &mut cli.command, None).await
@@ -341,6 +342,7 @@ pub async fn execute(
         Command::Schema(_)
         | Command::Version
         | Command::Mcp(_)
+        | Command::Agent(_)
         | Command::Watch(_)
         | Command::Auth(_) => Err(CliError::usage("expected an API operation")),
     }

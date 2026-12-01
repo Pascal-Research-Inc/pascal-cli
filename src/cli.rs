@@ -86,6 +86,9 @@ pub enum Command {
     Watch(WatchCommand),
     /// Serve tools over MCP stdio; trading requires explicit opt-in
     Mcp(McpParams),
+    /// Material for AI agents using this CLI
+    #[command(subcommand)]
+    Agent(AgentCommand),
     /// Check that everything needed to trade is in place, with a fix for each problem
     #[command(after_help = "Examples:
   pascal doctor
@@ -129,6 +132,14 @@ pub enum AuthCommand {
     Status,
     /// Verify that the configured trading key is active and unexpired through the public API
     Check,
+}
+
+#[derive(Debug, Subcommand, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCommand {
+    /// Print the guide for AI agents: how to call the CLI, units, the Yes/No
+    /// mapping, the safe trading loop, and recovery. Always plain text.
+    Context,
 }
 
 #[derive(Debug, clap::Args, Deserialize)]

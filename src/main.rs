@@ -33,6 +33,11 @@ async fn main() -> ExitCode {
         }
     };
     let format = OutputFormat::resolve(cli.global.output);
+    // Like --help, the agent guide is text for reading, whatever the output format.
+    if let cli::Command::Agent(cli::AgentCommand::Context) = &cli.command {
+        let guide = pascal_cli::agent::CONTEXT.as_bytes();
+        return finish(io::stdout().lock().write_all(guide), format);
+    }
     if let cli::Command::Mcp(params) = &cli.command {
         return match pascal_cli::mcp::run(
             std::time::Duration::from_secs(cli.global.timeout.get()),

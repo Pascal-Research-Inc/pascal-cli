@@ -148,7 +148,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
     fn leaves(command: &clap::Command, prefix: &str, out: &mut BTreeSet<String>) {
         for sub in command
             .get_subcommands()
-            .filter(|sub| !matches!(sub.get_name(), "help" | "mcp"))
+            .filter(|sub| !matches!(sub.get_name(), "help" | "mcp" | "agent"))
         {
             let name = format!("{prefix}{}", sub.get_name());
             if sub.has_subcommands() {

@@ -1,5 +1,6 @@
 //! Pascal operations shared by the command line and future protocol adapters.
 
+pub mod agent;
 pub mod api;
 pub mod cli;
 pub mod commands;
