@@ -45,6 +45,15 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             body: None,
         },
         Case {
+            args: vec!["market", "event", "sim_event_1"],
+            tool: "pascal_market_event",
+            input: json!({"event":"sim_event_1"}),
+            sample: "markets",
+            endpoint: "/api/v1/markets/search".into(),
+            query: vec![],
+            body: Some(json!({"events":["SIM_EVENT_1"]})),
+        },
+        Case {
             args: vec!["market", "get", "sim_event_1.market_1"],
             tool: "pascal_market_get",
             input: json!({"symbol":"sim_event_1.market_1"}),
@@ -247,6 +256,11 @@ async fn invalid_tool_inputs_fail_locally_and_api_errors_use_the_same_envelope()
     let catalog = commands::schema::run(&SchemaParams { command: vec![] }).expect("catalog");
     let failure = jsonschema::validator_for(&catalog.data.failure).expect("failure envelope");
     for (tool, input) in [
+        (
+            "pascal_market_event",
+            json!({"event":"SIM_EVENT_1.MARKET_1"}),
+        ),
+        ("pascal_market_event", json!({"event":"1EVENT"})),
         ("pascal_market_search", json!({"query":"  "})),
         ("pascal_market_search", json!({"query":"a".repeat(33)})),
         ("pascal_market_search", json!({"query":"valid","limit":101})),
@@ -324,4 +338,23 @@ async fn invalid_tool_inputs_fail_locally_and_api_errors_use_the_same_envelope()
         result.structured_content.expect("error")["error"]["code"],
         "HISTORY_NOT_READY"
     );
+}
+
+#[tokio::test]
+async fn an_event_without_markets_is_not_found() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/markets/search"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"status":"success","data":[]})),
+        )
+        .mount(&server)
+        .await;
+    let client = Client::new(&server.uri(), Duration::from_secs(2)).expect("client");
+    let mut cli = Cli::try_parse_from(["pascal", "market", "event", "MISSING"]).expect("args");
+    let error = match commands::execute(&client, &mut cli.command, None).await {
+        Err(error) => error,
+        Ok(_) => panic!("expected not found"),
+    };
+    assert_eq!(error.code, "EVENT_NOT_FOUND");
 }

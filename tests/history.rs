@@ -367,7 +367,7 @@ async fn invalid_history_inputs_fail_before_any_http_request() {
             "pascal_account_pnl_movers",
             json!({"window":"7d","limit":101}),
         ),
-        ("pascal_account_pnl", json!({"timeframe":"day"})),
+        ("pascal_account_pnl", json!({"timeframe":"year"})),
     ] {
         input["owner"] = json!(OWNER);
         let result = mcp
@@ -527,4 +527,46 @@ async fn historical_readiness_errors_keep_public_codes_and_retryability() {
         assert_eq!(error.code, code);
         assert!(error.retryable);
     }
+}
+
+#[tokio::test]
+async fn pnl_timeframe_keeps_only_that_window_unchanged() {
+    let mut payload = fixtures()["pnl"].clone();
+    let day = payload["data"]["items"][0].clone();
+    payload["data"]["items"] = ["day", "week", "month", "all_time"]
+        .iter()
+        .map(|timeframe| {
+            let mut item = day.clone();
+            item["timeframe"] = json!(timeframe);
+            item["future_field"] = json!(timeframe);
+            item
+        })
+        .collect();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v1/accounts/{OWNER}/history")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&payload))
+        .mount(&server)
+        .await;
+    for (timeframe, index) in [("week", 1), ("all_time", 3)] {
+        let mut cli = Cli::try_parse_from([
+            "pascal",
+            "account",
+            "pnl",
+            "--owner",
+            OWNER,
+            "--timeframe",
+            timeframe,
+        ])
+        .expect("args");
+        let result = commands::execute(&client(&server), &mut cli.command, None)
+            .await
+            .expect("history");
+        let value = serde_json::to_value(result).expect("JSON");
+        assert_eq!(
+            value["data"]["items"],
+            json!([payload["data"]["items"][index]])
+        );
+    }
+    assert!(Cli::try_parse_from(["pascal", "account", "pnl", "--timeframe", "year"]).is_err());
 }

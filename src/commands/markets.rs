@@ -15,8 +15,8 @@ use crate::params::history::{
     BatchCandlesParams, BatchTradesParams, ResolvedMarketsParams, value_name,
 };
 use crate::params::{
-    CandleParams, Interval, MarketGetParams, MarketListParams, MarketSearchParams, MarketSort,
-    TradesParams,
+    CandleParams, Interval, MarketEventParams, MarketGetParams, MarketListParams,
+    MarketSearchParams, MarketSort, TradesParams,
 };
 use crate::response::Success;
 
@@ -147,6 +147,30 @@ pub async fn get(client: &Client, params: &MarketGetParams) -> Result<GetResult,
         data: market,
         freshness: fetched.freshness,
     }))
+}
+
+/// Every market in one event, including resolved markets, ordered by symbol.
+pub async fn event(client: &Client, params: &MarketEventParams) -> Result<ListResult, CliError> {
+    #[derive(Serialize)]
+    struct Search<'a> {
+        events: [&'a str; 1],
+    }
+    let fetched = client
+        .post::<Vec<Raw<Market>>>(
+            "/api/v1/markets/search",
+            &Search {
+                events: [params.event.as_str()],
+            },
+        )
+        .await?;
+    if fetched.data.is_empty() {
+        return Err(CliError::new(
+            Category::NotFound,
+            "EVENT_NOT_FOUND",
+            format!("No markets found for event {}", params.event),
+        ));
+    }
+    Ok(Success::fetched(fetched))
 }
 
 pub async fn search(client: &Client, params: &MarketSearchParams) -> Result<ListResult, CliError> {

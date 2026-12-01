@@ -57,6 +57,13 @@ pub struct DoctorParams {}
 
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct MarketEventParams {
+    /// Event code, the part of a symbol before the dot, case-insensitive.
+    pub event: EventCode,
+}
+
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SchemaParams {
     /// Only describe commands starting with these words, such as `market list`.
     #[serde(default)]
@@ -159,6 +166,11 @@ text_param!(
     SearchText,
     parse_search
 );
+text_param!(
+    #[schemars(extend("pattern" = "^[A-Za-z][A-Za-z0-9_]*$", "maxLength" = 32))]
+    EventCode,
+    parse_event
+);
 
 pub mod orders;
 
@@ -177,6 +189,24 @@ fn parse_sequence(value: &str) -> Result<String, String> {
         Ok(value.into())
     } else {
         Err("sequence must be an unsigned 64-bit integer string".into())
+    }
+}
+
+/// An event code is the part of a symbol before the dot, normalized to uppercase.
+fn parse_event(value: &str) -> Result<String, String> {
+    let event = value.to_ascii_uppercase();
+    if event.len() <= 32
+        && event.starts_with(|c: char| c.is_ascii_uppercase())
+        && event
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+    {
+        Ok(event)
+    } else {
+        Err(
+            "expected an event code such as NYCMAYOR_25NOV04: the part of a symbol before the dot"
+                .into(),
+        )
     }
 }
 

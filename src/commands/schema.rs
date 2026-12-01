@@ -12,7 +12,7 @@ use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
 use crate::models::{Book, Candle, MarkPriceCandle, Trade};
 use crate::params::history::{
-    BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
+    BatchCandlesParams, BatchTradesParams, PnlMoversParams, PnlParams, PositionHistoryParams,
     ResolutionsParams, ResolvedMarketsParams,
 };
 use crate::params::orders::{
@@ -20,8 +20,8 @@ use crate::params::orders::{
     PlaceParams,
 };
 use crate::params::{
-    AccountParams, CandleParams, DoctorParams, FillsParams, MarketGetParams, MarketListParams,
-    MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
+    AccountParams, CandleParams, DoctorParams, FillsParams, MarketEventParams, MarketGetParams,
+    MarketListParams, MarketSearchParams, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::response::{Failure, SCHEMA_VERSION, Success};
 use crate::watch::{models as ws, params as watch};
@@ -127,10 +127,11 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 39] {
+fn definitions() -> [Definition; 40] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
+        Definition::new::<MarketEventParams, markets::ListResult>(&["market", "event"], true),
         Definition::new::<MarketSearchParams, markets::ListResult>(&["market", "search"], true),
         Definition::new::<MarketGetParams, markets::BookResult>(&["market", "book"], true),
         Definition::new::<TradesParams, markets::TradesResult>(&["market", "trades"], true),
@@ -165,7 +166,7 @@ fn definitions() -> [Definition; 39] {
             &["account", "resolutions"],
             true,
         ),
-        Definition::new::<OwnerParams, accounts::PnlResult>(&["account", "pnl"], true),
+        Definition::new::<PnlParams, accounts::PnlResult>(&["account", "pnl"], true),
         Definition::new::<PnlMoversParams, accounts::PnlMoversResult>(
             &["account", "pnl-movers"],
             true,

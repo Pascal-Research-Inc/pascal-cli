@@ -1,13 +1,13 @@
 //! Public account reads using the resolved owner; no credentials are required.
 
-use crate::api::{Client, Raw};
+use crate::api::{Client, Fetched, Raw};
 use crate::error::CliError;
 use crate::models::{
     Account, AccountHistoryTimeseries, Fill, Items, Page, PnlMovers, PositionHistory,
     PositionResolution, Transfer,
 };
 use crate::params::history::{
-    OwnerParams, PnlMoversParams, PositionHistoryParams, ResolutionsParams, value_name,
+    PnlMoversParams, PnlParams, PositionHistoryParams, ResolutionsParams, value_name,
 };
 use crate::params::{AccountParams, FillsParams, TransfersParams, require_owner};
 use crate::response::Success;
@@ -61,13 +61,21 @@ pub async fn resolutions(
     ))
 }
 
-pub async fn pnl(client: &Client, params: &OwnerParams) -> Result<PnlResult, CliError> {
+pub async fn pnl(client: &Client, params: &PnlParams) -> Result<PnlResult, CliError> {
     let owner = require_owner(params.owner.as_ref())?;
-    Ok(Success::fetched(
-        client
-            .get(&format!("/api/v1/accounts/{owner}/history"))
-            .await?,
-    ))
+    let mut fetched: Fetched<Raw<Items<AccountHistoryTimeseries>>> = client
+        .get(&format!("/api/v1/accounts/{owner}/history"))
+        .await?;
+    // The endpoint always sends all four windows; keep only the requested one.
+    if let Some(timeframe) = params.timeframe {
+        let name = value_name(timeframe);
+        let history = &mut fetched.data;
+        if let Some(items) = history.json["items"].as_array_mut() {
+            items.retain(|item| item["timeframe"] == name.as_str());
+        }
+        history.typed.items.retain(|item| item.timeframe == name);
+    }
+    Ok(Success::fetched(fetched))
 }
 
 pub async fn pnl_movers(

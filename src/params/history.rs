@@ -59,12 +59,26 @@ pub(crate) fn value_name(value: impl ValueEnum) -> String {
         .into()
 }
 
+/// One window of the account history; the API always returns all four.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize, Serialize, JsonSchema)]
+#[value(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum Timeframe {
+    Day,
+    Week,
+    Month,
+    AllTime,
+}
+
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OwnerParams {
+pub struct PnlParams {
     /// Account owner; defaults to the configured account.
     #[arg(long)]
     pub owner: Option<Owner>,
+    /// Return only this window: day, week, month, or all_time. Omit for all four.
+    #[arg(long, value_enum)]
+    pub timeframe: Option<Timeframe>,
 }
 
 history_params!(ResolutionsParams {

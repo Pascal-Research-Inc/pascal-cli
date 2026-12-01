@@ -58,6 +58,7 @@ cargo install --locked --path .
 pascal market list --limit 5
 pascal market list --sort symbol
 pascal market get EXAMPLE.ALICE
+pascal market event EXAMPLE
 pascal market search "election" --limit 5
 pascal market book EXAMPLE.ALICE
 pascal market trades EXAMPLE.ALICE --limit 20
@@ -78,7 +79,9 @@ alphabetical order. The API returns every market, so the CLI sorts locally and t
 applies `--limit` (default 20).
 
 `market get <SYMBOL>` returns one market, including resolved markets. Symbols are
-case-insensitive and must use `EVENT.MARKET` format.
+case-insensitive and must use `EVENT.MARKET` format. `market event <EVENT>` returns
+every market in one event, such as each candidate in an election, including resolved
+markets and ordered by symbol; the event code is the part of a symbol before the dot.
 
 `OWNER` is the account owner's base58 Solana public key. Account reads and
 `watch account` default to the configured account (see [Trading](#trading)); pass
@@ -97,7 +100,7 @@ explicit range instead of a candle count.
 ```sh
 pascal account position-history --symbols EXAMPLE.ALICE --limit 20
 pascal account resolutions
-pascal account pnl
+pascal account pnl --timeframe week
 pascal account pnl-movers --window 7d
 pascal market resolved --lookback 3d
 pascal market mark-price-candles EXAMPLE.ALICE --interval 1h
@@ -107,7 +110,8 @@ pascal market trades-batch --symbols EXAMPLE.ALICE,EXAMPLE.BOB
 
 `account closed-positions` aliases `position-history`. Position and resolution
 PnL excludes fees. `pnl` returns the API's complete stored histories for all four
-timeframes; its table shows the latest sample per series. PnL and rewards are
+timeframes (`day`, `week`, `month`, `all_time`); `--timeframe` keeps only one, which
+makes the response several times smaller. Its table shows the latest sample per series. PnL and rewards are
 cumulative since account inception, with no live point added by the CLI.
 `pnl-movers` shows net trading PnL changes, including closed and resolved positions.
 

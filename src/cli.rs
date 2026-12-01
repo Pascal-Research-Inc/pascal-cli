@@ -15,7 +15,7 @@ use crate::credentials::ConfigureParams;
 use crate::error::CliError;
 use crate::output::OutputFormat;
 use crate::params::history::{
-    BatchCandlesParams, BatchTradesParams, OwnerParams, PnlMoversParams, PositionHistoryParams,
+    BatchCandlesParams, BatchTradesParams, PnlMoversParams, PnlParams, PositionHistoryParams,
     ResolutionsParams, ResolvedMarketsParams,
 };
 use crate::params::orders::{
@@ -23,8 +23,8 @@ use crate::params::orders::{
     OutcomeParams, PlaceParams, UsdAmount, WriteOptions,
 };
 use crate::params::{
-    AccountParams, CandleParams, DoctorParams, FillsParams, MarketGetParams, MarketListParams,
-    MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
+    AccountParams, CandleParams, DoctorParams, FillsParams, MarketEventParams, MarketGetParams,
+    MarketListParams, MarketSearchParams, Owner, SchemaParams, TradesParams, TransfersParams,
 };
 use crate::watch::params::WatchCommand;
 
@@ -300,6 +300,11 @@ pub enum MarketCommand {
   pascal market get EXAMPLE.ALICE
   pascal market get EXAMPLE.ALICE -o json | jq '.data.resolution'")]
     Get(MarketGetParams),
+    /// List every market in one event, including resolved markets
+    #[command(after_help = "Examples:
+  pascal market event NYCMAYOR_25NOV04
+  pascal market event example -o json | jq '.data[] | {symbol, mark_price}'")]
+    Event(MarketEventParams),
     /// Search market symbols, descriptions, topics, and tags
     #[command(after_help = "Examples:
   pascal market search election
@@ -342,7 +347,7 @@ pub enum AccountCommand {
     /// Get one page of historical position settlements
     Resolutions(ResolutionsParams),
     /// Get stored account value, PnL, and reward histories for all timeframes
-    Pnl(OwnerParams),
+    Pnl(PnlParams),
     /// Get markets contributing to trading PnL changes over a historical window
     PnlMovers(PnlMoversParams),
 }

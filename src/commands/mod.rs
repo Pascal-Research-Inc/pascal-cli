@@ -245,6 +245,9 @@ pub async fn execute(
             MarketCommand::Get(p) => markets::get(client, p)
                 .await
                 .map(|r| CommandResult::MarketGet(Box::new(r))),
+            MarketCommand::Event(p) => markets::event(client, p)
+                .await
+                .map(CommandResult::MarketList),
             MarketCommand::Search(p) => markets::search(client, p)
                 .await
                 .map(CommandResult::MarketList),
