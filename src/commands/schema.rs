@@ -276,8 +276,10 @@ pub fn run(params: &SchemaParams) -> Result<Success<Catalog>, CliError> {
             .collect();
         commands.push(CommandSchema {
             command: def.path.join(" "),
+            // The full help text, which explains the commands agents most often misuse.
             description: command
-                .get_about()
+                .get_long_about()
+                .or(command.get_about())
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             args: describe_args(command, false),

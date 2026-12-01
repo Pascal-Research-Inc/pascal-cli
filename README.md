@@ -567,11 +567,22 @@ For a host that accepts an `mcpServers` configuration:
 The server exposes public market and account reads by default, including history,
 batch reads, `pascal_order_list`, `pascal_order_status`, and `pascal_doctor`. Names use the form
 `pascal_market_search`. Tool input schemas come from the same catalog as
-`pascal schema`, and calls use the same operations as the CLI. Tool definitions
-omit the optional MCP `outputSchema` to keep discovery small; response schemas
-remain available through `pascal schema`. Successful and failed CLI envelopes are
+`pascal schema`, and calls use the same operations as the CLI. Tool descriptions are
+each command's full `--help` text, which explains Yes and No prices, order status,
+and similar details agents get wrong. Successful and failed CLI envelopes are
 returned as structured content, with a text fallback.
 API and validation failures set `isError`; unknown tool names are protocol errors.
+
+The server's instructions name the trading owner, any order limit, and the
+recovery rule for unknown outcomes. It also serves read-only resources:
+`pascal://context` (the `pascal agent context` guide), `pascal://skills/pascal` and
+`pascal://skills/pascal-setup` (the installable skills), and `pascal://schema` (the
+full catalog, including the output schemas that tool definitions omit to keep
+discovery small).
+
+A successful result over 100 KB of JSON, about 25,000 tokens, fails with
+`RESULT_TOO_LARGE` instead of flooding the agent's context. Its `hint` names the
+optional inputs that narrow it, such as `limit`, `symbol`, or `timeframe`.
 
 The server uses stdin/stdout exclusively for MCP messages, regardless of `-o`.
 `--timeout` applies to each API request. Public reads need no credentials.

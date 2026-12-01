@@ -7,13 +7,16 @@ use std::{
 };
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListResourcesResult,
+    ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+    ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerConfig, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Map, Value, json};
 
+use crate::agent;
 use crate::api::{Client, READ_URL};
 use crate::cli::Command;
 use crate::commands::{self, schema};
@@ -22,6 +25,19 @@ use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
 use crate::params::orders::UsdAmount;
 use crate::response::Failure;
+
+/// A successful result larger than this, in bytes of JSON, becomes RESULT_TOO_LARGE so
+/// one call cannot flood the agent's context. It is about 25,000 tokens.
+const MAX_RESULT_BYTES: usize = 100_000;
+/// Inputs that shrink a result, suggested when one is too large.
+const NARROWING: [&str; 6] = [
+    "limit",
+    "symbol",
+    "symbols",
+    "timeframe",
+    "start_time_ms",
+    "exclude_orders",
+];
 
 pub struct Server {
     client: Client,
@@ -107,7 +123,7 @@ impl Server {
         name: &str,
         mut arguments: Map<String, Value>,
     ) -> Result<CallToolResult, ErrorData> {
-        let (_, command) = self
+        let (tool, command) = self
             .tools
             .iter()
             .find(|(t, _)| t.name == name)
@@ -140,14 +156,86 @@ impl Server {
                 Err(error) => Err(CliError::usage(error.to_string())),
             }
         };
-        match result {
-            Ok(result) => serde_json::to_value(result).map(CallToolResult::structured),
-            Err(error) => {
-                serde_json::to_value(Failure::new(&error)).map(CallToolResult::structured_error)
+        let error = match result.map(serde_json::to_value) {
+            Ok(Ok(value)) => {
+                let bytes = value.to_string().len();
+                if bytes <= MAX_RESULT_BYTES {
+                    return Ok(CallToolResult::structured(value));
+                }
+                too_large(tool, bytes)
             }
-        }
-        .map_err(|e| ErrorData::internal_error(e.to_string(), None))
+            Ok(Err(error)) => return Err(ErrorData::internal_error(error.to_string(), None)),
+            Err(error) => error,
+        };
+        serde_json::to_value(Failure::new(&error))
+            .map(CallToolResult::structured_error)
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))
     }
+}
+
+fn too_large(tool: &Tool, bytes: usize) -> CliError {
+    // Suggest only the optional inputs this tool takes.
+    let properties = tool.input_schema.get("properties");
+    let required = tool.input_schema.get("required");
+    let narrowing: Vec<_> = NARROWING
+        .into_iter()
+        .filter(|name| properties.and_then(|p| p.get(*name)).is_some())
+        .filter(|name| {
+            !required.is_some_and(|r| r.as_array().is_some_and(|r| r.contains(&json!(name))))
+        })
+        .collect();
+    let mut error = CliError::new(
+        Category::Validation,
+        "RESULT_TOO_LARGE",
+        format!(
+            "The result is {} KB, more than the {} KB one tool result may be",
+            bytes / 1000,
+            MAX_RESULT_BYTES / 1000
+        ),
+    );
+    error.hint = Some(if narrowing.is_empty() {
+        "Run the same command with the pascal CLI and -o json for the full result.".into()
+    } else {
+        format!("Call it again with a narrower {}.", narrowing.join(" or "))
+    });
+    error
+}
+
+/// Documents for agents: the guide, each skill, and the full catalog.
+fn resources() -> Vec<Resource> {
+    let mut resources = vec![
+        Resource::new("pascal://context", "context")
+            .with_description("The guide for AI agents: units, Yes and No orders, the safe trading loop, and recovery. Read it before trading.")
+            .with_mime_type("text/markdown"),
+    ];
+    resources.extend(agent::SKILLS.iter().map(|(name, _)| {
+        Resource::new(format!("pascal://skills/{name}"), format!("{name} skill"))
+            .with_description(format!(
+                "The {name} skill, as installed by pascal agent install."
+            ))
+            .with_mime_type("text/markdown")
+    }));
+    resources.push(
+        Resource::new("pascal://schema", "schema")
+            .with_description("Every operation's input and output JSON Schemas; tool definitions omit output schemas.")
+            .with_mime_type("application/json"),
+    );
+    resources
+}
+
+fn read(uri: &str) -> Option<(String, &'static str)> {
+    if uri == "pascal://context" {
+        return Some((agent::CONTEXT.into(), "text/markdown"));
+    }
+    if uri == "pascal://schema" {
+        let catalog = schema::run(&SchemaParams { command: vec![] }).ok()?.data;
+        return Some((serde_json::to_string(&catalog).ok()?, "application/json"));
+    }
+    let name = uri.strip_prefix("pascal://skills/")?;
+    agent::SKILLS
+        .iter()
+        .find(|(skill, _)| *skill == name)
+        .map(|(_, text)| ((*text).into(), "text/markdown"))
 }
 
 fn is_order_write(command: &str) -> bool {
@@ -170,13 +258,44 @@ impl ServerHandler for Server {
             ),
             None => String::new(),
         };
+        let common = "Prices are USD per contract from 0 to 1, as decimal strings; sizes are whole contracts. Results match the CLI's JSON, including freshness metadata, and snapshots may be cached. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. A result too large for one call fails with RESULT_TOO_LARGE, and its hint names the inputs that narrow it. Output schemas are in the pascal://schema resource.";
         let instructions = match &self.credentials {
-            Some(credentials) => format!("Order tools are enabled for owner {} by this server's operator.{limit} Omitted owners default to that account; an explicit order owner must match it. Include acknowledged: true on every order call. Writes are never retried. WRITE_OUTCOME_UNKNOWN means a write may have applied; before another write, call pascal_order_status (or pascal_order_list after cancel-all) with the arguments in error.details.check_command. A not_found status does not prove rejection. Results match CLI JSON. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor.", credentials.owner),
-            None => "Public Pascal reads only. Omitted owners default to the configured account. Results match CLI JSON, including freshness metadata. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. Snapshots may be cached. Trading tools are disabled.".into(),
+            Some(credentials) => format!(
+                "Pascal prediction market tools. Read the pascal://context resource before trading, and call pascal_doctor first. Order tools trade for owner {}, enabled by this server's operator; omitted owners default to it, and an explicit order owner must match it.{limit} Use pascal_order_buy and pascal_order_sell for Yes and No, with the price of the outcome itself. Every order call needs acknowledged: true; confirm each order with the human unless the operator allowed you to trade on your own. Writes are never retried: after WRITE_OUTCOME_UNKNOWN, call pascal_order_status, or pascal_order_list after a cancel-all, with the arguments in error.details.check_command before any other write; a not_found status does not prove a rejection. {common}",
+                credentials.owner
+            ),
+            None => format!(
+                "Pascal prediction market reads. Read the pascal://context resource for units and conventions. Omitted owners default to the configured account. Trading tools are off; the operator turns them on by starting the server with pascal mcp --enable-trading. {common}"
+            ),
         };
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("pascal", env!("CARGO_PKG_VERSION")))
-            .with_instructions(instructions)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new("pascal", env!("CARGO_PKG_VERSION")))
+        .with_instructions(instructions)
+    }
+
+    async fn list_resources(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::with_all_items(resources()))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let (text, mime) = read(&request.uri).ok_or_else(|| {
+            ErrorData::resource_not_found(format!("Unknown resource: {}", request.uri), None)
+        })?;
+        let contents = ResourceContents::text(text, request.uri).with_mime_type(mime);
+        Ok(ReadResourceResult::new(vec![contents]).into())
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {

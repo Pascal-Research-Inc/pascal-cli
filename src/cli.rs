@@ -91,6 +91,10 @@ pub enum Command {
     #[command(subcommand)]
     Agent(AgentCommand),
     /// Check that everything needed to trade is in place, with a fix for each problem
+    ///
+    /// Run it before trading. It checks the API and clock, credentials, trading key,
+    /// collateral, and open orders; each reports ok, warn, fail, or skipped, with a remedy.
+    /// data.ready is false, and the command exits 1, when any check fails.
     #[command(after_help = "Examples:
   pascal doctor
   pascal doctor -o json | jq '.data.checks[] | select(.status != \"ok\")'")]
@@ -167,6 +171,11 @@ pub enum OrderGroup {
     #[command(flatten)]
     Write(OrderCommand),
     /// Send up to 50 orders, or up to 50 cancels, in one request
+    ///
+    /// Items use their command's input, such as {"buy": {...}}; a batch holds only buy,
+    /// sell, and place items, or only cancel items. Each item succeeds or fails on its own:
+    /// the response is ok with one result per item, and meta.failed counts failures. After
+    /// a partial failure, resend only the failed items.
     #[command(after_help = "Examples:
   pascal order batch --file ladder.json --dry-run
   cat ladder.json | pascal order batch --file - --yes")]
@@ -218,6 +227,11 @@ pub enum OrderRead {
     /// List open orders, optionally in one market
     List(OrderListParams),
     /// Check whether an order is open, closed with fills, or not found
+    ///
+    /// Pascal has no endpoint for one order, so this reads open orders and the newest 500
+    /// fills. open: resting on the book. closed: no longer open, with fills. not_found:
+    /// neither, which does not prove a rejection. Use it after WRITE_OUTCOME_UNKNOWN with
+    /// the arguments in error.details.check_command.
     #[command(after_help = "Examples:
   pascal order status --client-order-id 1796093619720711 --symbol EXAMPLE.ALICE
   pascal order status --order-id 987654321")]
@@ -228,20 +242,37 @@ pub enum OrderRead {
 #[serde(rename_all = "kebab-case")]
 pub enum OrderCommand {
     /// Buy Yes or No contracts; sent as the matching bid or ask
+    ///
+    /// The price is that of the outcome bought, 0 to 1 USD per contract, and the order can
+    /// lock up to size times price in collateral. Buying Yes bids at the price; buying No
+    /// asks at 1 minus it. Buying the outcome opposite a position nets against it. A client
+    /// order ID is generated when omitted; keep it from the result to check the order.
     #[command(after_help = "Examples:
   pascal order buy EXAMPLE.ALICE --outcome yes --price 0.30 --size 10
   pascal order buy EXAMPLE.ALICE --outcome no --price 0.30 --size 10 --dry-run")]
     Buy(OutcomeParams),
     /// Sell Yes or No contracts you hold; never opens the opposite position
+    ///
+    /// The price is that of the outcome sold. Sells are reduce-only: selling Yes asks at the
+    /// price, and selling No bids at 1 minus it. To switch sides, buy the other outcome.
     #[command(after_help = "Examples:
   pascal order sell EXAMPLE.ALICE --outcome yes --price 0.62 --size 10
   pascal order sell EXAMPLE.ALICE --outcome no --price 0.45 --size 5 --dry-run")]
     Sell(OutcomeParams),
     /// Place a limit bid or ask, optionally replacing an existing client order ID
+    ///
+    /// Prefer buy and sell for Yes and No. A bid buys the market's Yes contract and locks
+    /// size times price; an ask sells it and, unless reduce-only, can open a No position
+    /// that locks size times 1 minus price. Prices must be on the market's tick; market get
+    /// returns tick_size_min and tick_sig_figs.
     Place(PlaceParams),
     /// Cancel one order by client ID or exchange ID
     Cancel(CancelParams),
     /// Cancel the owner's resting orders in one market, or in every market with --all-markets
+    ///
+    /// Cancels orders placed with any of the account's trading keys. Across all markets, the
+    /// response has one result per market that had open orders, and meta.failed counts
+    /// failures.
     CancelAll(CancelAllParams),
 }
 
@@ -313,6 +344,9 @@ pub enum MarketCommand {
   pascal market list -o json | jq '.data[] | {symbol, mark_price}'")]
     List(MarketListParams),
     /// Get one market by symbol, including resolved markets
+    ///
+    /// Includes tick_size_min and tick_sig_figs, which set the valid prices, taker_fee_rate,
+    /// best_bid and best_ask, and a resolution once the market has settled.
     #[command(after_help = "Examples:
   pascal market get EXAMPLE.ALICE
   pascal market get EXAMPLE.ALICE -o json | jq '.data.resolution'")]
@@ -328,6 +362,9 @@ pub enum MarketCommand {
   pascal market search nba --status live --order-by volume_all_time")]
     Search(MarketSearchParams),
     /// Get the order book for one market
+    ///
+    /// Bids and asks are [price, contracts] levels for the Yes contract. Buying No at price
+    /// P trades against Yes bids at 1 minus P, so the best No price is 1 minus the best bid.
     Book(MarketGetParams),
     /// Get one page of public trades, newest first
     Trades(TradesParams),
@@ -347,6 +384,9 @@ pub enum MarketCommand {
 #[serde(rename_all = "kebab-case")]
 pub enum AccountCommand {
     /// Get collateral, open orders, positions, and pending transfers
+    ///
+    /// collateral_usd is free collateral. Positions have a signed size: positive holds Yes,
+    /// negative holds No.
     Get(AccountParams),
     /// Get one page of fills, newest first
     Fills(FillsParams),
