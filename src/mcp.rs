@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::agent;
 use crate::api::{Client, READ_URL};
 use crate::cli::Command;
-use crate::commands::{self, CommandResult, schema};
+use crate::commands::{self, CommandResult, doctor, schema};
 use crate::credentials::Credentials;
 use crate::error::{Category, CliError};
 use crate::params::SchemaParams;
@@ -181,6 +181,18 @@ impl Server {
             write.dry_run = true;
         }
         let credentials = self.credentials.as_ref();
+        // Doctor checks this server: its credentials exist only with --enable-trading,
+        // and it reports the server's order limit.
+        if let Command::Doctor(_) = command {
+            let credentials = credentials.ok_or_else(|| {
+                let mut error = CliError::usage("trading is not enabled on this MCP server");
+                error.hint = Some("Start the server with `pascal mcp --enable-trading`.".into());
+                error
+            });
+            return doctor::run(&self.client, credentials, Ok(self.max_order_usd.clone()))
+                .await
+                .map(|r| CommandResult::Doctor(Box::new(r)));
+        }
         commands::resolve_defaults(&mut command, credentials, self.config.as_deref())?;
         commands::check_max_order(&command, self.max_order_usd.as_ref())?;
         commands::execute(&self.client, &mut command, credentials).await

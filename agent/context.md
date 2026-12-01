@@ -62,8 +62,9 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
 
 ## The safe trading loop
 
-1. `pascal doctor -o json`. Continue only when `data.ready` is true; each failed
-   check has a `remedy`.
+1. `pascal doctor -o json`. Submit orders only when `data.ready` is true; each
+   failed check has a `remedy`. Reads and `--dry-run` previews work either way, so
+   you can still find markets and show the human a preview.
 2. Find the market: `pascal market event EVENT` lists every market in an event,
    `pascal market search QUERY` searches text, and `pascal market get SYMBOL`
    returns one market. A market with a `resolution` no longer trades.
@@ -72,7 +73,8 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
    Nothing is signed or sent. Check `data.exchange_order`.
 5. Show the human the outcome, price, size, and the most it can cost (size × the
    outcome price), and get approval, unless the operator explicitly allowed you
-   to trade on your own.
+   to trade on your own. A cancel the human explicitly asked for needs no further
+   approval, since cancels only reduce exposure.
 6. Submit the same command with `--yes` instead of `--dry-run`. Keep the
    `client_order_id` from the result.
 7. Check it: `pascal order status --client-order-id ID --symbol SYMBOL`.
@@ -83,14 +85,17 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
 Other tools:
 
 - `pascal order list` shows open orders; `pascal account get` shows collateral,
-  positions, and orders; `pascal account fills` shows executions.
+  positions, and orders; `pascal account fills` shows executions. Add
+  `--symbol SYMBOL` for one market, which keeps the output small on accounts with
+  many positions.
 - `pascal order place SYMBOL --side bid --price P --size N` quotes bids and asks
   directly, and `--replace-client-order-id` replaces an order atomically.
 - `pascal order batch --file FILE` sends up to 50 orders, or 50 cancels, in one
   request.
 - `--max-order-usd X` or `PASCAL_CLI_MAX_ORDER_USD` rejects any order that could
-  lock more than X USD (`MAX_ORDER_USD_EXCEEDED`). Never raise or remove a limit
-  the operator set; ask the human instead.
+  lock more than X USD (`MAX_ORDER_USD_EXCEEDED`); `pascal doctor` shows the limit
+  in effect. Never raise or remove a limit the operator set, and never split an
+  order to get around it; ask the human instead.
 
 ## When something goes wrong
 

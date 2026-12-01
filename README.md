@@ -239,10 +239,12 @@ pascal doctor
 | `trading_key` | the key is not registered or has expired (fail), or expires within 7 days (warn) |
 | `collateral` | there is no free collateral (warn) |
 | `open_orders` | never; it counts open orders and their markets |
+| `order_limit` | `PASCAL_CLI_MAX_ORDER_USD` is not a valid amount (fail); otherwise it reports the limit in effect, or that none is set |
 
 Each check reports `ok`, `warn`, `fail`, or `skipped`, a detail, and a `remedy` for
 anything not ok. `data.ready` is false and the exit status is 1 when any check fails;
-warnings alone do not block trading. The clock matters because writes expire 5,000 ms
+warnings alone do not block trading. Over MCP, `pascal_doctor` reports the server's
+own `--max-order-usd`. The clock matters because writes expire 5,000 ms
 after they are signed, and a drifting clock otherwise shows up only as
 `CLIENT_TS_EXPIRED` or `CLIENT_TS_TOO_FAR_IN_FUTURE` rejections. Agents should run
 `doctor` before trading; MCP exposes it as `pascal_doctor`.

@@ -9,7 +9,7 @@ use pascal_cli::{
     error::{Category, CliError},
     mcp::Server,
     output::{self, OutputFormat},
-    params::SchemaParams,
+    params::{SchemaParams, orders::UsdAmount},
 };
 use serde_json::{Value, json};
 use wiremock::{
@@ -76,8 +76,18 @@ async fn serve(account: Account) -> MockServer {
 }
 
 async fn run(server: &MockServer, credentials: Result<&Credentials, CliError>) -> (Value, u8) {
+    run_with_limit(server, credentials, Ok(None)).await
+}
+
+async fn run_with_limit(
+    server: &MockServer,
+    credentials: Result<&Credentials, CliError>,
+    limit: Result<Option<UsdAmount>, String>,
+) -> (Value, u8) {
     let client = Client::new(&server.uri(), Duration::from_secs(2)).expect("client");
-    let result = doctor::run(&client, credentials).await.expect("report");
+    let result = doctor::run(&client, credentials, limit)
+        .await
+        .expect("report");
     let result = CommandResult::Doctor(Box::new(result));
     let mut human = Vec::new();
     output::write_success(&mut human, &result, OutputFormat::Table).expect("table");
@@ -143,7 +153,12 @@ async fn a_ready_account_passes_every_check() {
             ("trading_key".into(), "ok".into()),
             ("collateral".into(), "ok".into()),
             ("open_orders".into(), "ok".into()),
+            ("order_limit".into(), "ok".into()),
         ]
+    );
+    assert_eq!(
+        find(&report, "order_limit")["detail"],
+        "no per-order limit is set"
     );
     assert_eq!(
         find(&report, "open_orders")["detail"],
@@ -228,6 +243,7 @@ async fn missing_credentials_skip_the_checks_that_need_them() {
             ("trading_key".into(), "skipped".into()),
             ("collateral".into(), "skipped".into()),
             ("open_orders".into(), "skipped".into()),
+            ("order_limit".into(), "ok".into()),
         ]
     );
     assert!(
@@ -237,8 +253,10 @@ async fn missing_credentials_skip_the_checks_that_need_them() {
             .contains("pascal auth configure --owner OWNER")
     );
 
-    // Without --enable-trading, MCP's doctor says how to enable it.
-    let mcp = Server::new(Client::new(&server.uri(), Duration::from_secs(2)).expect("client"));
+    // Without --enable-trading, MCP's doctor says how to enable it, and it reports
+    // the server's own order limit.
+    let mcp = Server::new(Client::new(&server.uri(), Duration::from_secs(2)).expect("client"))
+        .with_max_order_usd(Some("50".parse().expect("limit")));
     let result = mcp
         .call("pascal_doctor", serde_json::Map::new())
         .await
@@ -247,6 +265,36 @@ async fn missing_credentials_skip_the_checks_that_need_them() {
     assert_eq!(
         find(&report, "credentials")["remedy"],
         "Start the server with `pascal mcp --enable-trading`."
+    );
+    assert_eq!(
+        find(&report, "order_limit")["detail"],
+        "each order may lock at most 50.000000 USD of collateral"
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_order_limit_fails_with_its_fix() {
+    let server = serve(Account {
+        clock_offset_ms: 0,
+        key_days_left: Some(30),
+        collateral: "1.000000",
+    })
+    .await;
+    let credentials = credentials();
+    let (report, exit) = run_with_limit(
+        &server,
+        Ok(&credentials),
+        Err("PASCAL_CLI_MAX_ORDER_USD is invalid: expected a USD amount".into()),
+    )
+    .await;
+    assert_eq!(exit, 1);
+    let limit = find(&report, "order_limit");
+    assert_eq!(limit["status"], "fail");
+    assert!(
+        limit["remedy"]
+            .as_str()
+            .expect("remedy")
+            .contains("PASCAL_CLI_MAX_ORDER_USD")
     );
 }
 

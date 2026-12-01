@@ -11,6 +11,7 @@ use crate::api::{Client, Raw};
 use crate::credentials::{Credentials, Source};
 use crate::error::CliError;
 use crate::models::Account;
+use crate::params::orders::UsdAmount;
 use crate::response::Success;
 
 pub type DoctorResult = Success<Doctor>;
@@ -20,7 +21,8 @@ pub type DoctorResult = Success<Doctor>;
 pub struct Doctor {
     /// True when no check failed; warnings do not make it false.
     pub ready: bool,
-    /// In order: api_clock, credentials, trading_key, collateral, open_orders.
+    /// In order: api_clock, credentials, trading_key, collateral, open_orders,
+    /// order_limit.
     pub checks: Vec<Check>,
 }
 
@@ -59,9 +61,11 @@ struct Time {
     server_time_ms: String,
 }
 
+/// `limit` is the --max-order-usd in effect, or why the configured one is invalid.
 pub async fn run(
     client: &Client,
     credentials: Result<&Credentials, CliError>,
+    limit: Result<Option<UsdAmount>, String>,
 ) -> Result<DoctorResult, CliError> {
     let mut checks = Vec::new();
     match credentials {
@@ -107,10 +111,38 @@ pub async fn run(
             }
         }
     }
+    checks.push(order_limit(limit));
     Ok(Success::new(Doctor {
         ready: checks.iter().all(|c| c.status != Status::Fail),
         checks,
     }))
+}
+
+/// The per-order collateral limit agents must stay within. Having none is fine.
+fn order_limit(limit: Result<Option<UsdAmount>, String>) -> Check {
+    match limit {
+        Ok(Some(limit)) => check(
+            "order_limit",
+            Status::Ok,
+            format!("each order may lock at most {limit} USD of collateral"),
+            None,
+        ),
+        Ok(None) => check(
+            "order_limit",
+            Status::Ok,
+            "no per-order limit is set".into(),
+            None,
+        ),
+        Err(error) => check(
+            "order_limit",
+            Status::Fail,
+            error,
+            Some(
+                "Set PASCAL_CLI_MAX_ORDER_USD to a positive USD amount, such as 50, or unset it."
+                    .into(),
+            ),
+        ),
+    }
 }
 
 fn check(name: &str, status: Status, detail: String, remedy: Option<String>) -> Check {

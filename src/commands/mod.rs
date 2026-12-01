@@ -132,7 +132,15 @@ async fn run_at(
         Command::Order(_) => execute(&client()?, &mut cli.command, credentials).await,
         Command::Doctor(_) => {
             let loaded = Credentials::load(cli.global.config.as_deref());
-            doctor::run(&client()?, loaded.as_ref().map_err(Clone::clone))
+            // Order commands read this variable themselves; doctor reports it.
+            let limit = match std::env::var("PASCAL_CLI_MAX_ORDER_USD") {
+                Ok(value) if !value.is_empty() => value
+                    .parse()
+                    .map(Some)
+                    .map_err(|error| format!("PASCAL_CLI_MAX_ORDER_USD is invalid: {error}")),
+                _ => Ok(None),
+            };
+            doctor::run(&client()?, loaded.as_ref().map_err(Clone::clone), limit)
                 .await
                 .map(|r| CommandResult::Doctor(Box::new(r)))
         }
@@ -334,21 +342,11 @@ pub async fn execute(
                 .await
                 .map(|result| CommandResult::AuthCheck(Box::new(result)))
         }
-        // MCP: the server's credentials exist only with --enable-trading.
-        Command::Doctor(_) => {
-            let credentials = credentials.ok_or_else(|| {
-                let mut error = CliError::usage("trading is not enabled on this MCP server");
-                error.hint = Some("Start the server with `pascal mcp --enable-trading`.".into());
-                error
-            });
-            doctor::run(client, credentials)
-                .await
-                .map(|r| CommandResult::Doctor(Box::new(r)))
-        }
         Command::Schema(_)
         | Command::Version
         | Command::Mcp(_)
         | Command::Agent(_)
+        | Command::Doctor(_)
         | Command::Watch(_)
         | Command::Auth(_) => Err(CliError::usage("expected an API operation")),
     }

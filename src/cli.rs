@@ -93,8 +93,9 @@ pub enum Command {
     /// Check that everything needed to trade is in place, with a fix for each problem
     ///
     /// Run it before trading. It checks the API and clock, credentials, trading key,
-    /// collateral, and open orders; each reports ok, warn, fail, or skipped, with a remedy.
-    /// data.ready is false, and the command exits 1, when any check fails.
+    /// collateral, open orders, and the per-order limit; each reports ok, warn, fail, or
+    /// skipped, with a remedy. data.ready is false, and the command exits 1, when any
+    /// check fails.
     #[command(after_help = "Examples:
   pascal doctor
   pascal doctor -o json | jq '.data.checks[] | select(.status != \"ok\")'")]
