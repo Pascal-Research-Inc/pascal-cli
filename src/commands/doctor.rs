@@ -217,10 +217,7 @@ fn trading_key(result: Result<auth::CheckResult, CliError>) -> Check {
     };
     let expires = key.expiration_ts_ms.parse::<i128>().unwrap_or_default();
     let days = (expires - now_ms()) / (24 * 60 * 60 * 1000);
-    let detail = format!(
-        "{} is active and expires in {days} days (Unix ms {expires})",
-        key.name
-    );
+    let detail = format!("{} is active and expires in {days} days", key.name);
     if expires - now_ms() < KEY_WARNING_MS {
         return check(
             "trading_key",

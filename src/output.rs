@@ -87,10 +87,7 @@ pub fn write_success(
                     ("Owner", r.data.owner.to_string()),
                     ("Signer", r.data.key.typed.trading_key.clone()),
                     ("Name", r.data.key.typed.name.clone()),
-                    (
-                        "Expires at (Unix ms)",
-                        r.data.key.typed.expiration_ts_ms.clone(),
-                    ),
+                    ("Expires (UTC)", utc(&r.data.key.typed.expiration_ts_ms)),
                 ]),
                 CommandResult::OrderPreview(r) => {
                     serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
@@ -227,6 +224,44 @@ pub fn or_dash(value: Option<&str>) -> String {
     value.unwrap_or("-").to_owned()
 }
 
+/// Format Unix milliseconds as a UTC time, such as `2026-12-01 14:05:09`. Text that
+/// is not a timestamp is shown unchanged.
+pub fn utc(ms: &str) -> String {
+    let Ok(ms) = ms.parse::<i64>() else {
+        return ms.to_owned();
+    };
+    let seconds = ms.div_euclid(1000);
+    let (days, time) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Days since 1970 to a calendar date (Howard Hinnant's civil_from_days).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        time / 3600,
+        time % 3600 / 60,
+        time % 60
+    )
+}
+
+/// The other outcome's price, 1 minus this one; `-` when it is not a price.
+pub fn opposite(price: &str) -> String {
+    price
+        .parse::<crate::params::orders::Price>()
+        .map_or_else(|_| "-".into(), |p| p.complement().to_string())
+}
+
 fn doctor(result: &crate::commands::doctor::Doctor) -> String {
     use crate::commands::doctor::Status;
     let status = |status: Status| match status {
@@ -256,4 +291,84 @@ fn doctor(result: &crate::commands::doctor::Doctor) -> String {
         "\nNot ready to trade.\n"
     });
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{history, opposite, reads, utc};
+
+    #[test]
+    fn times_are_utc_and_other_text_is_unchanged() {
+        assert_eq!(utc("0"), "1970-01-01 00:00:00");
+        assert_eq!(utc("951782400000"), "2000-02-29 00:00:00");
+        assert_eq!(utc("1731536000123"), "2024-11-13 22:13:20");
+        assert_eq!(utc("-1000"), "1969-12-31 23:59:59");
+        assert_eq!(utc("soon"), "soon");
+        assert_eq!(opposite("0.139000"), "0.861000");
+        assert_eq!(opposite("1"), "0.000000");
+        assert_eq!(opposite("-"), "-");
+    }
+
+    #[test]
+    fn the_book_is_a_ladder_with_the_spread_between_asks_and_bids() {
+        let book = serde_json::from_value(json!({
+            "bids": [["0.139000", "614"], ["0.128000", "3395"]],
+            "asks": [["0.149000", "5"], ["0.150000", "1413"]]
+        }))
+        .expect("book");
+        let text = reads::book(&book);
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines[0], "SIDE    YES PRICE  CONTRACTS  NO PRICE");
+        assert_eq!(lines[1], "ASK     0.150000   1413       0.850000");
+        assert_eq!(lines[2], "ASK     0.149000   5          0.851000");
+        assert_eq!(lines[3], "SPREAD  0.010000");
+        assert_eq!(lines[4], "BID     0.139000   614        0.861000");
+        assert_eq!(lines[5], "BID     0.128000   3395       0.872000");
+    }
+
+    #[test]
+    fn positions_show_the_outcome_held_at_its_own_prices() {
+        let account = serde_json::from_value(json!({
+            "orders": [], "pending_deposits": [], "pending_withdrawals": [],
+            "positions": [
+                position("A.YES", "2000", "0.200000", "0.038000"),
+                position("B.NO", "-50", "0.300000", "0.250000"),
+            ]
+        }))
+        .expect("account");
+        let text = reads::account(&account);
+        assert!(text.contains("A.YES   Yes      2000       0.200000   0.038000"));
+        assert!(text.contains("B.NO    No       50         0.700000   0.750000"));
+    }
+
+    fn position(symbol: &str, size: &str, entry: &str, mark: &str) -> serde_json::Value {
+        json!({"symbol": symbol, "size": size, "average_entry_price": entry, "mark_price": mark,
+            "cumulative_increasing_contracts": "0", "cumulative_increasing_notional_usd": "0",
+            "cumulative_reducing_contracts": "0", "cumulative_reducing_notional_usd": "0",
+            "cumulative_fees_usd": "0", "realized_pnl_usd": "0", "unrealized_pnl_usd": "1.000000",
+            "seq": "1", "update_seq": "1", "open_ts_ms": "0", "update_ts_ms": "0"})
+    }
+
+    #[test]
+    fn pnl_reports_each_series_change_exactly() {
+        let series =
+            |start: &str, end: &str| json!([["1764547200000", start], ["1765152000000", end]]);
+        let history = serde_json::from_value(json!({"items": [{"timeframe": "week", "data": {
+            "account_value_history": series("100.000000", "98.250000"),
+            "total_pnl_history": series("-1.5", "2.000001"),
+            "trading_pnl_history": series("0", "0"),
+            "referral_rewards_received_history": [],
+            "builder_fees_received_history": [],
+            "user_rewards_received_history": []
+        }}]}))
+        .expect("history");
+        let text = history::pnl(&history);
+        assert!(text.contains("Last 7 days, 2025-12-01 00:00:00 to 2025-12-08 00:00:00 UTC"));
+        assert!(text.contains("Account value  100.000000  98.250000  -1.750000"));
+        assert!(text.contains("Total PnL      -1.5        2.000001   +3.500001"));
+        assert!(text.contains("Trading PnL    0           0          +0.000000"));
+        assert!(!text.contains("Referral rewards"));
+    }
 }

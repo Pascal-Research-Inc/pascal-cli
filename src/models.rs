@@ -96,9 +96,9 @@ pub struct OutcomeLabels {
 /// Full and compact names for one outcome.
 #[derive(Deserialize, JsonSchema)]
 pub struct OutcomeLabel {
-    /// Full label, up to 14 characters.
+    /// Full label, up to 20 characters.
     pub extended: String,
-    /// Compact label, up to 4 characters.
+    /// Compact label, up to 10 characters.
     pub abbreviated: String,
 }
 

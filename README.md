@@ -482,7 +482,11 @@ snapshots and page through fills as needed. This manual test is not run by CI.
 
 On a terminal, commands print a fixed human-readable view. When stdout is piped, or
 with `-o json`, they print one JSON response with complete data (one per event for
-watch). To choose specific fields, filter the JSON with a tool such as [jq](https://jqlang.org):
+watch). The human view shows times in UTC, prints the order book as a ladder with Yes
+and No prices and the spread, shows positions as the outcome held (Yes or No) at that
+outcome's prices, and summarizes PnL as each window's start, latest value, and change.
+JSON keeps the API's exact fields: Unix millisecond timestamps, prices for the Yes
+contract, and signed position sizes. To choose specific fields, filter the JSON with a tool such as [jq](https://jqlang.org):
 
 ```sh
 pascal market list -o json | jq '.data[] | {symbol, mark_price}'

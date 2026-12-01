@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use serde_json::Value;
 
-use super::{OutputFormat, details, sanitize, table, write_json};
+use super::{OutputFormat, details, sanitize, table, utc, write_json};
 use crate::response::Success;
 use crate::watch::models::StreamEvent;
 
@@ -53,7 +53,7 @@ pub fn write_stream(
                         ),
                     ),
                     ("Sequence", cell(&message["seq"])),
-                    ("State time ms", cell(&message["state_time_ms"])),
+                    ("State time (UTC)", utc(&cell(&message["state_time_ms"]))),
                 ])
                 .as_bytes(),
             )?;
@@ -97,16 +97,16 @@ fn payload(message: &Value) -> String {
             &[
                 ("TRADE ID", "trade_id"),
                 ("SYMBOL", "symbol"),
-                ("SIDE", "taker_side"),
+                ("TAKER", "taker_side"),
                 ("PRICE", "price"),
                 ("CONTRACTS", "size"),
-                ("TIME MS", "trade_ts_ms"),
+                ("TIME (UTC)", "trade_ts_ms"),
             ],
         ),
         Some("candles" | "mark_price_candles") => rows(
             data,
             &[
-                ("TIME MS", "time"),
+                ("OPEN TIME (UTC)", "time"),
                 ("OPEN", "open"),
                 ("HIGH", "high"),
                 ("LOW", "low"),
@@ -128,7 +128,19 @@ fn rows(data: &Value, columns: &[(&str, &str)]) -> String {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|item| columns.iter().map(|(_, key)| cell(&item[key])).collect())
+        .map(|item| {
+            columns
+                .iter()
+                .map(|(header, key)| {
+                    let value = cell(&item[key]);
+                    if header.contains("(UTC)") {
+                        utc(&value)
+                    } else {
+                        value
+                    }
+                })
+                .collect()
+        })
         .collect::<Vec<_>>();
     table(&headers, &rows)
 }
