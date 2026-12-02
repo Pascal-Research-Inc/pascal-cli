@@ -1,5 +1,8 @@
 //! Public account reads using the resolved owner; no credentials are required.
 
+use schemars::JsonSchema;
+use serde::Serialize;
+
 use crate::api::{Client, Fetched, Raw};
 use crate::error::CliError;
 use crate::models::{
@@ -9,10 +12,20 @@ use crate::models::{
 use crate::params::history::{
     PnlMoversParams, PnlParams, PositionHistoryParams, ResolutionsParams, value_name,
 };
-use crate::params::{AccountParams, FillsParams, TransfersParams, require_owner};
+use crate::params::{AccountParams, FillsParams, Symbol, TransfersParams, require_owner};
 use crate::response::Success;
 
-pub type GetResult = Success<Raw<Account>>;
+/// The account snapshot exactly as the API returned it, plus the market it was
+/// filtered to, which tables need and JSON omits.
+#[derive(Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct AccountSnapshot {
+    pub account: Raw<Account>,
+    #[serde(skip)]
+    pub symbol: Option<Symbol>,
+}
+
+pub type GetResult = Success<AccountSnapshot>;
 pub type FillsResult = Success<Raw<Page<Fill>>>;
 pub type TransfersResult = Success<Raw<Page<Transfer>>>;
 pub type PositionHistoryResult = Success<Raw<Page<PositionHistory>>>;
@@ -105,11 +118,13 @@ pub async fn get(client: &Client, params: &AccountParams) -> Result<GetResult, C
     if let Some(symbol) = &params.symbol {
         query.push(("symbol", symbol.to_string()));
     }
-    Ok(Success::fetched(
-        client
-            .query(&format!("/api/v1/accounts/{owner}"), &query)
-            .await?,
-    ))
+    let fetched = client
+        .query(&format!("/api/v1/accounts/{owner}"), &query)
+        .await?;
+    Ok(Success::fetched(fetched).map(|account| AccountSnapshot {
+        account,
+        symbol: params.symbol.clone(),
+    }))
 }
 
 pub async fn fills(client: &Client, params: &FillsParams) -> Result<FillsResult, CliError> {

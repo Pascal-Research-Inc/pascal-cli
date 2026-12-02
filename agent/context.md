@@ -86,7 +86,10 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
 Other tools:
 
 - `pascal order list` shows open orders; `pascal account get` shows collateral,
-  positions, and orders; `pascal account fills` shows executions. Add
+  positions, and orders; `pascal account fills` shows executions. Account value
+  is `data.collateral_usd` plus each position at the mark: size × `mark_price`
+  for Yes (positive size), |size| × (1 - `mark_price`) for No. Open orders hold
+  no collateral. Add
   `--symbol SYMBOL` for one market, which keeps the output small on accounts with
   many positions.
 - `pascal order place SYMBOL --side bid --price P --size N` quotes bids and asks

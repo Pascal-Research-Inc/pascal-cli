@@ -62,7 +62,9 @@ pub fn write_success(
                 CommandResult::MarketBatchCandles(r) => history::batch_candles(&r.data.typed),
                 CommandResult::MarketBatchTrades(r) => history::batch_trades(&r.data.typed),
                 CommandResult::MarketResolved(r) => history::resolved(&r.data),
-                CommandResult::AccountGet(r) => reads::account(&r.data.typed),
+                CommandResult::AccountGet(r) => {
+                    reads::account(&r.data.account.typed, r.data.symbol.is_some())
+                }
                 CommandResult::AccountFills(r) => reads::fills(&r.data.typed),
                 CommandResult::AccountTransfers(r) => reads::transfers(&r.data.typed),
                 CommandResult::AccountPositionHistory(r) => {
@@ -365,11 +367,32 @@ mod tests {
             "positions": [yes, no]
         }))
         .expect("account");
-        let text = reads::account(&account);
+        let text = reads::account(&account, false);
         assert!(text.contains("PNL USD (AFTER FEES)"));
         // A maker rebate adds to PnL; fees paid subtract from realized plus unrealized.
         assert!(text.contains("A.YES   Yes      2000       0.200000   0.038000  1.010000"));
         assert!(text.contains("B.NO    No       50         0.700000   0.750000  -0.770000"));
+    }
+
+    #[test]
+    fn account_value_is_free_collateral_plus_positions_at_the_mark() {
+        let account = serde_json::from_value(json!({
+            "collateral_usd": "1.150000",
+            "orders": [], "pending_deposits": [], "pending_withdrawals": [],
+            "positions": [
+                // 2000 Yes at a 0.038 mark is worth 76; 50 No at a 0.25 mark is worth 37.5.
+                position("A.YES", "2000", "0.200000", "0.038000"),
+                position("B.NO", "-50", "0.300000", "0.250000"),
+            ]
+        }))
+        .expect("account");
+        let all = reads::account(&account, false);
+        assert!(all.contains("Account value USD") && all.contains("114.650000"));
+        assert!(all.contains("Free collateral USD") && all.contains("1.150000"));
+        assert!(all.contains("Positions value USD") && all.contains("113.500000"));
+        let one = reads::account(&account, true);
+        assert!(!one.contains("Account value"));
+        assert!(one.contains("Positions value USD (this market)"));
     }
 
     fn position(symbol: &str, size: &str, entry: &str, mark: &str) -> serde_json::Value {

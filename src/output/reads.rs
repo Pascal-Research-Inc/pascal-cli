@@ -85,18 +85,47 @@ pub(super) fn candles(data: &[Raw<Candle>]) -> String {
     )
 }
 
-pub(super) fn account(data: &Account) -> String {
-    let mut text = details(&[
-        (
-            "Free collateral USD",
-            or_dash(data.collateral_usd.as_deref()),
-        ),
-        ("Pending deposits", data.pending_deposits.len().to_string()),
-        (
-            "Pending withdrawals",
-            data.pending_withdrawals.len().to_string(),
-        ),
-    ]);
+/// A position's value at the mark, in millionths of a USD: Yes contracts are worth
+/// the mark and No contracts 1 minus it.
+fn marked_value(p: &Position) -> Option<i128> {
+    let mark = micro(&p.mark_price)?;
+    let size = p.size.parse::<i128>().ok()?;
+    Some(if size < 0 {
+        -size * (1_000_000 - mark)
+    } else {
+        size * mark
+    })
+}
+
+/// Account value is free collateral plus positions at the mark, as Pascal defines
+/// it; open orders hold no collateral. With `--symbol` the API returns one market's
+/// positions, so only that market's value is shown.
+pub(super) fn account(data: &Account, filtered: bool) -> String {
+    let positions: Option<i128> = data.positions.iter().map(marked_value).sum();
+    let free = data.collateral_usd.as_deref();
+    let mut rows = Vec::new();
+    if !filtered {
+        let value = free
+            .and_then(micro)
+            .zip(positions)
+            .map(|(f, p)| decimal(f + p));
+        rows.push(("Account value USD", value.unwrap_or_else(|| "-".into())));
+    }
+    rows.push(("Free collateral USD", or_dash(free)));
+    rows.push((
+        if filtered {
+            "Positions value USD (this market)"
+        } else {
+            "Positions value USD"
+        },
+        positions.map_or_else(|| "-".into(), decimal),
+    ));
+    rows.push(("Pending deposits", data.pending_deposits.len().to_string()));
+    rows.push((
+        "Pending withdrawals",
+        data.pending_withdrawals.len().to_string(),
+    ));
+    let mut text = details(&rows);
     text.push_str("\nPositions (prices are for the outcome held)\n");
     text.push_str(&table(
         &[
