@@ -26,24 +26,21 @@ Market data needs no setup. Try `pascal market list`.
 
 ## Set up trading
 
-1. In the Pascal web app, create a trading key under **Trading Keys > Create Key**.
-   It shows your account's public key and the new key's private key.
-2. Give them to the CLI. The private key is read from a hidden prompt, never from
-   the command line:
+Pascal uses separate keys for trading and custody. Trading session keys can place and cancel orders, but they cannot deposit and withdraw, and you can revoke them at any time using your wallet key.
+
+1. In the Pascal web app, create a trading key under **Profile (upper right) > Session Keys > Create Key**. It shows your account's public key and the new key's private key.
+2. Give them to the CLI. The private key is read from a no-echo prompt and saved to `~/.config/pascal/config.json` (mode 600), or `$XDG_CONFIG_HOME/pascal/config.json` if that env var is set:
 
    ```sh
    pascal auth configure --owner YOUR_ACCOUNT_PUBLIC_KEY
    ```
 
    Or set `PASCAL_OWNER_PUBLIC_KEY` and `PASCAL_TRADING_PRIVATE_KEY` instead.
-3. Check everything an order depends on, with a fix for each problem:
+3. Check API reachability, clock offset, region restrictions, the trading key, free collateral, open orders, and the per-order limit (if set), and print a fix for each problem:
 
    ```sh
    pascal doctor
    ```
-
-A trading key can only place and cancel orders; deposits and withdrawals stay in
-the web app. To cap each order, set `PASCAL_CLI_MAX_ORDER_USD`, such as `50`.
 
 ## Examples
 
@@ -73,14 +70,17 @@ Install the skills so Claude Code or Codex finds and uses the CLI on its own:
 pascal agent install --target claude   # or codex; add --scope project for one repository
 ```
 
-Or connect any MCP client. Read-only:
+Or connect any MCP client. With no extra flags, this server exposes reads only
+(markets, accounts, history, and order status):
 
 ```json
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
 ```
 
-Trading tools need your opt-in, ideally with a per-order limit the agent cannot
-change:
+Add `--enable-trading` to expose order tools as well. Optionally, set
+`--max-order-usd` to reject an order that could lock more collateral than that
+many USD. The value is fixed when the server starts, so the agent cannot raise
+or remove it:
 
 ```json
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp","--enable-trading","--max-order-usd","50"]}}}
@@ -88,6 +88,25 @@ change:
 
 `pascal agent context` prints the guide agents follow: units, Yes and No orders, the
 safe trading loop, and recovery. More in [docs/agents.md](docs/agents.md).
+
+## Trading with the Pascal MCP
+
+1. Set up a trading key with `pascal auth configure`, then run `pascal doctor`.
+2. Register the local server with trading on. `--max-order-usd` is optional.
+
+   Claude Code:
+
+   ```sh
+   claude mcp add --scope user pascal -- pascal mcp --enable-trading --max-order-usd 50
+   ```
+
+   Codex:
+
+   ```sh
+   codex mcp add pascal -- pascal mcp --enable-trading --max-order-usd 50
+   ```
+
+3. Ask Claude or Codex to trade. It starts `pascal mcp` on your machine and places and cancels orders through that server.
 
 ## Safety
 

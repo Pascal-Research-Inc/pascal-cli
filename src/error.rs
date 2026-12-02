@@ -98,6 +98,9 @@ fn hint(code: &str) -> Option<&'static str> {
         "INSUFFICIENT_COLLATERAL" => {
             "`pascal account get` shows free collateral; deposit USDC in the Pascal web app to add more."
         }
+        "GEO_RESTRICTED" => {
+            "`pascal doctor` shows this region's restriction level; close-only regions still allow reduce-only orders and cancels."
+        }
         _ => return None,
     })
 }
