@@ -70,7 +70,7 @@ async fn reads_share_requests_results_and_schemas_across_cli_and_mcp() {
             endpoint: "/api/v1/markets/text-search".into(),
             query: vec![],
             body: Some(
-                json!({"query":"election","limit":2,"status":"all","order_by":"volume_24h"}),
+                json!({"query":"election","limit":2,"status":"live","order_by":"volume_24h"}),
             ),
         },
         Case {

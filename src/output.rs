@@ -322,7 +322,7 @@ fn doctor(result: &crate::commands::doctor::Doctor) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{decimal, history, micro, opposite, reads, utc};
+    use super::{decimal, history, markets, micro, opposite, reads, utc};
 
     #[test]
     fn times_are_utc_and_other_text_is_unchanged() {
@@ -384,6 +384,69 @@ mod tests {
             "cumulative_reducing_contracts": "0", "cumulative_reducing_notional_usd": "0",
             "cumulative_fees_usd": "0", "realized_pnl_usd": "0", "unrealized_pnl_usd": "1.000000",
             "seq": "1", "update_seq": "1", "open_ts_ms": "0", "update_ts_ms": "0"})
+    }
+
+    /// The public example market, with its interest and resolution replaced.
+    fn market(
+        symbol: &str,
+        long: &str,
+        short: &str,
+        resolution: Option<&str>,
+    ) -> serde_json::Value {
+        let examples: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/reads.json")).expect("examples");
+        let mut market = examples["markets"]["data"][0].clone();
+        market["symbol"] = json!(symbol);
+        market["long_interest"] = json!(long);
+        market["short_interest"] = json!(short);
+        market["resolution"] = resolution.map_or(
+            serde_json::Value::Null,
+            |price| json!({"price": price, "seq": "1", "market_resolution_ts_ms": "0"}),
+        );
+        market
+    }
+
+    #[test]
+    fn open_interest_is_one_line_unless_long_and_short_differ() {
+        let get = |long, short| {
+            markets::get(&serde_json::from_value(market("A.B", long, short, None)).expect("market"))
+        };
+        let normal = get("250", "250");
+        assert!(normal.contains("Open interest") && normal.contains("250"));
+        assert!(!normal.contains("Long interest"));
+        let mece = get("57633", "0");
+        assert!(mece.contains("Long interest") && mece.contains("57633"));
+        assert!(mece.contains("Short interest"));
+        assert!(!mece.contains("Open interest"));
+    }
+
+    #[test]
+    fn market_tables_mark_resolved_markets_only_when_there_are_some() {
+        let table = |markets: Vec<serde_json::Value>| {
+            markets::list(&serde_json::from_value::<Vec<_>>(json!(markets)).expect("markets"))
+        };
+        let live = table(vec![market("A.LIVE", "1", "1", None)]);
+        assert!(!live.contains("STATUS"));
+        let mixed = table(vec![
+            market("A.LIVE", "1", "1", None),
+            market("A.WON", "1", "1", Some("1.000000")),
+            market("A.LOST", "1", "1", Some("0.000000")),
+            market("A.HALF", "1", "1", Some("0.500000")),
+        ]);
+        let status = |symbol: &str| {
+            let line = mixed.lines().find(|l| l.starts_with(symbol)).expect("row");
+            line.split("  ")
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .nth(3)
+                .expect("status")
+                .to_owned()
+        };
+        assert!(mixed.lines().next().expect("header").contains("STATUS"));
+        assert_eq!(status("A.LIVE"), "live");
+        assert_eq!(status("A.WON"), "resolved Yes");
+        assert_eq!(status("A.LOST"), "resolved No");
+        assert_eq!(status("A.HALF"), "resolved 0.500000");
     }
 
     #[test]

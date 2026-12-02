@@ -260,9 +260,9 @@ impl<const MAX: u32> fmt::Display for Limit<MAX> {
 #[derive(Debug, Default, Clone, Copy, ValueEnum, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MarketStatus {
+    #[default]
     Live,
     Resolved,
-    #[default]
     All,
 }
 
@@ -282,8 +282,8 @@ pub enum SearchOrder {
 pub struct MarketSearchParams {
     /// Search symbols, descriptions, topics, and tags.
     pub query: SearchText,
-    /// Include live markets, resolved markets, or both.
-    #[arg(long, value_enum, default_value = "all")]
+    /// Search live markets (the default), resolved markets, or both.
+    #[arg(long, value_enum, default_value = "live")]
     #[serde(default)]
     pub status: MarketStatus,
     /// Rank results by contracts traded in the last 24 hours or all time.

@@ -24,8 +24,13 @@ pascal market resolved --lookback 3d
   hours, then applies `--limit` (default 20).
 - `market get` and `market event` include resolved markets. `market get` shows the
   tick settings, fee rate, and expected resolution time.
-- `market search` takes 1 to 32 characters, `--status live|resolved|all`, and
-  `--order-by volume_24h|volume_all_time`.
+- `market search` takes 1 to 32 characters and searches live markets. Add
+  `--status resolved` or `--status all` to include resolved ones, and
+  `--order-by volume_24h|volume_all_time` to rank them. When results include a
+  resolved market, the table adds a STATUS column showing how it settled.
+- `market get` shows one open interest. In MECE events, where exactly one outcome
+  wins, a full set of Yes contracts can be backed by collateral instead of shorts,
+  so long and short interest differ and both are shown.
 - `market book` prints a ladder of Yes prices with each level's No price (1 minus
   it). Buying No takes a bid at its No price.
 - Candles take `--interval 1m|5m|15m|1h|4h|12h|1d` and end before `--end-time-ms`

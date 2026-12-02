@@ -66,8 +66,9 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
    failed check has a `remedy`. Reads and `--dry-run` previews work either way, so
    you can still find markets and show the human a preview.
 2. Find the market: `pascal market event EVENT` lists every market in an event,
-   `pascal market search QUERY` searches text, and `pascal market get SYMBOL`
-   returns one market. A market with a `resolution` no longer trades.
+   `pascal market search QUERY` searches live markets (add `--status all` to
+   include resolved ones), and `pascal market get SYMBOL` returns one market. A
+   market with a `resolution` no longer trades.
 3. Read prices: `pascal market book SYMBOL`.
 4. Preview: `pascal order buy SYMBOL --outcome yes --price 0.30 --size 10 --dry-run`.
    Nothing is signed or sent. Check `data.exchange_order`.
