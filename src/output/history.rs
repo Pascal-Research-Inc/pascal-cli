@@ -1,6 +1,6 @@
 //! Curated historical views. JSON retains complete API responses and numeric strings.
 
-use super::{details, opposite, or_dash, reads::page, table, truncate, utc};
+use super::{decimal, details, micro, opposite, or_dash, reads::page, table, truncate, utc};
 use crate::api::Raw;
 use crate::models::{
     AccountHistoryTimeseries, BatchMarkPriceCandles, BatchTrades, Items, MarkPriceCandle, Market,
@@ -115,25 +115,11 @@ pub(super) fn pnl(data: &Items<AccountHistoryTimeseries>) -> String {
 
 /// The exact difference between two USD decimal strings, with its sign.
 fn change(start: &str, latest: &str) -> String {
-    let micro = |value: &str| -> Option<i128> {
-        let (sign, digits) = match value.strip_prefix('-') {
-            Some(digits) => (-1, digits),
-            None => (1, value),
-        };
-        let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-        if fraction.len() > 6 || !fraction.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        let micro = whole.parse::<i128>().ok()? * 1_000_000
-            + format!("{fraction:0<6}").parse::<i128>().ok()?;
-        Some(sign * micro)
-    };
     match (micro(start), micro(latest)) {
         (Some(start), Some(latest)) => {
             let change = latest - start;
-            let sign = if change < 0 { "-" } else { "+" };
-            let change = change.abs();
-            format!("{sign}{}.{:06}", change / 1_000_000, change % 1_000_000)
+            let sign = if change < 0 { "" } else { "+" };
+            format!("{sign}{}", decimal(change))
         }
         _ => "-".into(),
     }

@@ -1,6 +1,6 @@
 //! Human projections of the read results. JSON always retains the API data.
 
-use super::{details, opposite, or_dash, table, utc};
+use super::{decimal, details, micro, opposite, or_dash, table, utc};
 use crate::api::Raw;
 use crate::models::*;
 use crate::params::orders::Price;
@@ -105,7 +105,7 @@ pub(super) fn account(data: &Account) -> String {
             "CONTRACTS",
             "AVG PRICE",
             "MARK",
-            "UNREALIZED PNL USD",
+            "PNL USD (AFTER FEES)",
         ],
         &data.positions.iter().map(position).collect::<Vec<_>>(),
     ));
@@ -129,6 +129,19 @@ pub(super) fn account(data: &Account) -> String {
     text
 }
 
+/// The position's PnL after fees: realized plus unrealized PnL, which the API reports
+/// before fees, minus the fees paid on it (rebates are negative fees).
+fn after_fees(p: &Position) -> String {
+    match (
+        micro(&p.realized_pnl_usd),
+        micro(&p.unrealized_pnl_usd),
+        micro(&p.cumulative_fees_usd),
+    ) {
+        (Some(realized), Some(unrealized), Some(fees)) => decimal(realized + unrealized - fees),
+        _ => "-".into(),
+    }
+}
+
 /// A signed position as the outcome held: positive is Yes, negative is No, whose
 /// prices are 1 minus the contract's.
 fn position(p: &Position) -> Vec<String> {
@@ -147,7 +160,7 @@ fn position(p: &Position) -> Vec<String> {
         contracts.into(),
         price(p.average_entry_price.as_deref()),
         price(Some(&p.mark_price)),
-        p.unrealized_pnl_usd.clone(),
+        after_fees(p),
     ]
 }
 

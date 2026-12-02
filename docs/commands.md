@@ -48,7 +48,9 @@ pascal account pnl-movers --window 7d      # markets that moved PnL most
 
 Account commands default to your configured account. Pass `--owner OWNER`, a
 base58 public key, to read any other public account. Positions show the outcome
-held, Yes or No, at that outcome's prices.
+held, Yes or No, at that outcome's prices, and each position's PnL after fees.
+`pnl` and `pnl-movers` are after fees too. Closed positions and resolutions show
+PnL before fees, as the API reports it, because their records do not include fees.
 
 ## Pages and freshness
 

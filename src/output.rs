@@ -255,6 +255,31 @@ pub fn utc(ms: &str) -> String {
     )
 }
 
+/// A signed decimal string with at most six decimal places, in millionths.
+pub fn micro(value: &str) -> Option<i128> {
+    let (sign, digits) = match value.strip_prefix('-') {
+        Some(digits) => (-1, digits),
+        None => (1, value),
+    };
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    if !whole.bytes().all(|c| c.is_ascii_digit())
+        || fraction.len() > 6
+        || !fraction.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let micro =
+        whole.parse::<i128>().ok()? * 1_000_000 + format!("{fraction:0<6}").parse::<i128>().ok()?;
+    Some(sign * micro)
+}
+
+/// Millionths as a decimal string with six places, such as `-1.250000`.
+pub fn decimal(micro: i128) -> String {
+    let sign = if micro < 0 { "-" } else { "" };
+    let micro = micro.abs();
+    format!("{sign}{}.{:06}", micro / 1_000_000, micro % 1_000_000)
+}
+
 /// The other outcome's price, 1 minus this one; `-` when it is not a price.
 pub fn opposite(price: &str) -> String {
     price
@@ -297,7 +322,7 @@ fn doctor(result: &crate::commands::doctor::Doctor) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{history, opposite, reads, utc};
+    use super::{decimal, history, micro, opposite, reads, utc};
 
     #[test]
     fn times_are_utc_and_other_text_is_unchanged() {
@@ -309,6 +334,11 @@ mod tests {
         assert_eq!(opposite("0.139000"), "0.861000");
         assert_eq!(opposite("1"), "0.000000");
         assert_eq!(opposite("-"), "-");
+        assert_eq!(micro("-1.5").map(decimal).as_deref(), Some("-1.500000"));
+        assert_eq!(micro("0.000001").map(decimal).as_deref(), Some("0.000001"));
+        assert_eq!(micro("-0.000000").map(decimal).as_deref(), Some("0.000000"));
+        assert_eq!(micro("1.0000001"), None);
+        assert_eq!(micro("1e3"), None);
     }
 
     #[test]
@@ -329,18 +359,23 @@ mod tests {
     }
 
     #[test]
-    fn positions_show_the_outcome_held_at_its_own_prices() {
+    fn positions_show_the_outcome_held_at_its_own_prices_and_pnl_after_fees() {
+        let mut yes = position("A.YES", "2000", "0.200000", "0.038000");
+        yes["cumulative_fees_usd"] = json!("-0.010000");
+        let mut no = position("B.NO", "-50", "0.300000", "0.250000");
+        no["realized_pnl_usd"] = json!("0.500000");
+        no["unrealized_pnl_usd"] = json!("-1.250000");
+        no["cumulative_fees_usd"] = json!("0.020000");
         let account = serde_json::from_value(json!({
             "orders": [], "pending_deposits": [], "pending_withdrawals": [],
-            "positions": [
-                position("A.YES", "2000", "0.200000", "0.038000"),
-                position("B.NO", "-50", "0.300000", "0.250000"),
-            ]
+            "positions": [yes, no]
         }))
         .expect("account");
         let text = reads::account(&account);
-        assert!(text.contains("A.YES   Yes      2000       0.200000   0.038000"));
-        assert!(text.contains("B.NO    No       50         0.700000   0.750000"));
+        assert!(text.contains("PNL USD (AFTER FEES)"));
+        // A maker rebate adds to PnL; fees paid subtract from realized plus unrealized.
+        assert!(text.contains("A.YES   Yes      2000       0.200000   0.038000  1.010000"));
+        assert!(text.contains("B.NO    No       50         0.700000   0.750000  -0.770000"));
     }
 
     fn position(symbol: &str, size: &str, entry: &str, mark: &str) -> serde_json::Value {
