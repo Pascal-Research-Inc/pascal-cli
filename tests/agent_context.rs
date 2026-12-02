@@ -1,5 +1,5 @@
-//! The agent guide, README, and docs name only commands, flags, tools, and codes
-//! that exist, so they cannot drift from the CLI they describe.
+//! The agent guide and README name only commands, flags, tools, and codes that
+//! exist, so they cannot drift from the CLI they describe.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -71,20 +71,9 @@ fn every_command_flag_tool_and_code_in_the_docs_exists() {
     let mut code = String::new();
     source(&root_dir.join("src"), &mut code);
     let installer = std::fs::read_to_string(root_dir.join("install.sh")).expect("installer");
-    let read = |path: &str| std::fs::read_to_string(root_dir.join(path)).expect("document");
-    let pages: Vec<(&str, String)> = [
-        "README.md",
-        "docs/commands.md",
-        "docs/trading.md",
-        "docs/agents.md",
-        "docs/development.md",
-    ]
-    .into_iter()
-    .map(|path| (path, read(path)))
-    .collect();
+    let readme = std::fs::read_to_string(root_dir.join("README.md")).expect("README");
 
-    let documents = std::iter::once(("context", CONTEXT))
-        .chain(pages.iter().map(|(path, text)| (*path, text.as_str())));
+    let documents = [("context", CONTEXT), ("README.md", readme.as_str())];
     for (document, text) in documents {
         let mut checked = 0;
         // Inline spans and fenced blocks, one line at a time.
@@ -142,9 +131,6 @@ fn every_command_flag_tool_and_code_in_the_docs_exists() {
                 }
             }
         }
-        // Development notes are mostly cargo and git commands, so little is checked there.
-        if document != "docs/development.md" {
-            assert!(checked > 5, "{document}: its code spans were not found");
-        }
+        assert!(checked > 5, "{document}: its code spans were not found");
     }
 }

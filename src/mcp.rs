@@ -361,7 +361,7 @@ const TERMINAL_NOTE: &str = r#"pascal mcp is an MCP server for AI clients and ta
 Add it to your client's MCP config:
   {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
 To allow trading, add "--enable-trading", "--max-order-usd", "50" to args.
-Details: https://github.com/Pascal-Research-Inc/pascal-cli/blob/main/docs/agents.md
+Details: https://github.com/Pascal-Research-Inc/pascal-cli#ai-agents
 Press Ctrl-C to quit."#;
 
 pub async fn run(
