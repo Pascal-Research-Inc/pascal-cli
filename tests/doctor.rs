@@ -37,6 +37,7 @@ fn now_ms() -> i64 {
 
 struct Account {
     clock_offset_ms: i64,
+    geo_status: &'static str,
     key_days_left: Option<i64>,
     collateral: &'static str,
 }
@@ -54,6 +55,12 @@ async fn serve(account: Account) -> MockServer {
     mount(
         "/api/v1/time".into(),
         json!({"status":"success","data":{"server_time_ms":time}}),
+    )
+    .mount(&server)
+    .await;
+    mount(
+        "/api/v1/geo-restrictions".into(),
+        json!({"status":"success","data":{"status":account.geo_status}}),
     )
     .mount(&server)
     .await;
@@ -137,6 +144,7 @@ fn find<'a>(report: &'a Value, name: &str) -> &'a Value {
 async fn a_ready_account_passes_every_check() {
     let server = serve(Account {
         clock_offset_ms: 0,
+        geo_status: "unrestricted",
         key_days_left: Some(30),
         collateral: "100.000000",
     })
@@ -149,6 +157,7 @@ async fn a_ready_account_passes_every_check() {
         statuses(&report),
         [
             ("api_clock".into(), "ok".into()),
+            ("region".into(), "ok".into()),
             ("credentials".into(), "ok".into()),
             ("trading_key".into(), "ok".into()),
             ("collateral".into(), "ok".into()),
@@ -178,6 +187,7 @@ async fn problems_come_with_fixes_and_only_failures_block_trading() {
     // A skewed clock fails; an expiring key and an empty account only warn.
     let server = serve(Account {
         clock_offset_ms: -10_000,
+        geo_status: "close_only",
         key_days_left: Some(2),
         collateral: "0.000000",
     })
@@ -198,12 +208,14 @@ async fn problems_come_with_fixes_and_only_failures_block_trading() {
         clock["remedy"],
         "Enable automatic time sync on this machine."
     );
+    assert_eq!(find(&report, "region")["status"], "warn");
     assert_eq!(find(&report, "trading_key")["status"], "warn");
     assert_eq!(find(&report, "collateral")["status"], "warn");
 
     // An unregistered key fails with the same hint its error carries.
     let server = serve(Account {
         clock_offset_ms: 0,
+        geo_status: "unrestricted",
         key_days_left: None,
         collateral: "5.000000",
     })
@@ -224,6 +236,7 @@ async fn problems_come_with_fixes_and_only_failures_block_trading() {
 async fn missing_credentials_skip_the_checks_that_need_them() {
     let server = serve(Account {
         clock_offset_ms: 0,
+        geo_status: "unrestricted",
         key_days_left: Some(30),
         collateral: "1.000000",
     })
@@ -239,6 +252,7 @@ async fn missing_credentials_skip_the_checks_that_need_them() {
         statuses(&report),
         [
             ("api_clock".into(), "ok".into()),
+            ("region".into(), "ok".into()),
             ("credentials".into(), "fail".into()),
             ("trading_key".into(), "skipped".into()),
             ("collateral".into(), "skipped".into()),
@@ -276,6 +290,7 @@ async fn missing_credentials_skip_the_checks_that_need_them() {
 async fn an_invalid_order_limit_fails_with_its_fix() {
     let server = serve(Account {
         clock_offset_ms: 0,
+        geo_status: "unrestricted",
         key_days_left: Some(30),
         collateral: "1.000000",
     })
@@ -296,6 +311,47 @@ async fn an_invalid_order_limit_fails_with_its_fix() {
             .expect("remedy")
             .contains("PASCAL_CLI_MAX_ORDER_USD")
     );
+}
+
+#[tokio::test]
+async fn geo_restrictions_warn_on_close_only_and_fail_when_order_placement_is_blocked() {
+    let credentials = credentials();
+
+    let close_only = serve(Account {
+        clock_offset_ms: 0,
+        geo_status: "close_only",
+        key_days_left: Some(30),
+        collateral: "100.000000",
+    })
+    .await;
+    let (report, exit) = run(&close_only, Ok(&credentials)).await;
+    assert_eq!(report["ready"], true);
+    assert_eq!(exit, 0);
+    let region = find(&report, "region");
+    assert_eq!(region["status"], "warn");
+    assert!(
+        region["detail"]
+            .as_str()
+            .expect("detail")
+            .contains("GEO_RESTRICTED")
+    );
+    assert!(region["remedy"].is_string());
+
+    for status in ["withdraw_only", "blocked"] {
+        let restricted = serve(Account {
+            clock_offset_ms: 0,
+            geo_status: status,
+            key_days_left: Some(30),
+            collateral: "100.000000",
+        })
+        .await;
+        let (report, exit) = run(&restricted, Ok(&credentials)).await;
+        assert_eq!(report["ready"], false, "{status}");
+        assert_eq!(exit, 1, "{status}");
+        let region = find(&report, "region");
+        assert_eq!(region["status"], "fail", "{status}");
+        assert!(region["remedy"].is_string(), "{status}");
+    }
 }
 
 #[test]

@@ -21,7 +21,7 @@ pub type DoctorResult = Success<Doctor>;
 pub struct Doctor {
     /// True when no check failed; warnings do not make it false.
     pub ready: bool,
-    /// In order: api_clock, credentials, trading_key, collateral, open_orders,
+    /// In order: api_clock, region, credentials, trading_key, collateral, open_orders,
     /// order_limit.
     pub checks: Vec<Check>,
 }
@@ -61,6 +61,11 @@ struct Time {
     server_time_ms: String,
 }
 
+#[derive(Deserialize)]
+struct GeoRestriction {
+    status: String,
+}
+
 /// `limit` is the --max-order-usd in effect, or why the configured one is invalid.
 pub async fn run(
     client: &Client,
@@ -72,12 +77,14 @@ pub async fn run(
         Ok(credentials) => {
             let owner = &credentials.owner;
             let account_path = format!("/api/v1/accounts/{owner}");
-            let (clock, key, account) = tokio::join!(
+            let (clock, geo, key, account) = tokio::join!(
                 clock(client),
+                region(client),
                 auth::check(client, credentials),
                 client.get::<Raw<Account>>(&account_path),
             );
             checks.push(clock);
+            checks.push(geo);
             let identity = credentials.identity();
             let source = match identity.source {
                 Source::Environment => "environment variables",
@@ -93,7 +100,9 @@ pub async fn run(
             checks.extend(account_checks(account.map(|a| a.data.typed)));
         }
         Err(error) => {
-            checks.push(clock(client).await);
+            let (clock, geo) = tokio::join!(clock(client), region(client));
+            checks.push(clock);
+            checks.push(geo);
             let remedy = error.hint.clone().unwrap_or_else(|| CONFIGURE.into());
             checks.push(check(
                 "credentials",
@@ -205,6 +214,56 @@ async fn clock(client: &Client) -> Check {
         format!("API reachable; clock offset {offset} ms"),
         None,
     )
+}
+
+/// Check whether this machine's region has trading restrictions.
+async fn region(client: &Client) -> Check {
+    match client.get::<GeoRestriction>("/api/v1/geo-restrictions").await {
+        Ok(fetched) => match fetched.data.status.as_str() {
+            "unrestricted" => check(
+                "region",
+                Status::Ok,
+                "unrestricted; full trading is available".into(),
+                None,
+            ),
+            "close_only" => check(
+                "region",
+                Status::Warn,
+                "close-only region; exposure-increasing orders will be rejected with GEO_RESTRICTED, only reduce-only orders and cancels are allowed".into(),
+                Some("Only submit reduce-only orders (such as `pascal order sell`) or cancels from this region.".into()),
+            ),
+            "withdraw_only" => check(
+                "region",
+                Status::Fail,
+                "withdraw-only region; all order placement is restricted with GEO_RESTRICTED".into(),
+                Some("Order placement is not available in this region; only cancels and withdrawals are allowed.".into()),
+            ),
+            "blocked" => check(
+                "region",
+                Status::Fail,
+                "blocked region; all write operations are restricted with GEO_RESTRICTED".into(),
+                Some("Trading is not available in this region.".into()),
+            ),
+            other => check(
+                "region",
+                Status::Warn,
+                format!("unrecognized geo-restriction status: {other}"),
+                None,
+            ),
+        },
+        Err(error) if error.code == "INVALID_GEO_HEADERS" => check(
+            "region",
+            Status::Fail,
+            format!("region could not be determined: {}", error.message),
+            Some("Try again later.".into()),
+        ),
+        Err(error) => check(
+            "region",
+            Status::Warn,
+            format!("could not check geo restrictions: {}", error.message),
+            Some("Try again later.".into()),
+        ),
+    }
 }
 
 fn trading_key(result: Result<auth::CheckResult, CliError>) -> Check {

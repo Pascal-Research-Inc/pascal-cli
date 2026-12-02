@@ -31,6 +31,7 @@ problem. It exits 1 when a check fails; warnings do not block trading.
 | Check | Fails or warns when |
 |---|---|
 | `api_clock` | The API is unreachable, or this clock is more than 2 seconds off (fail) |
+| `region` | `close_only` (warn: only reduce-only orders and cancels allowed); `withdraw_only` or `blocked` (fail) |
 | `credentials` | No usable configuration or environment variables (fail) |
 | `trading_key` | Not registered or expired (fail), or expiring within 7 days (warn) |
 | `collateral` | No free collateral (warn) |
