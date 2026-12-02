@@ -1,7 +1,7 @@
 //! Stdio adapter using the same catalog, parameter decoding, and operations as the CLI.
 
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -369,6 +369,15 @@ impl ServerHandler for Server {
     }
 }
 
+/// Shown on stderr when a person starts the server in a terminal; MCP clients use
+/// pipes, so they never see it.
+const TERMINAL_NOTE: &str = r#"pascal mcp is an MCP server for AI clients and talks JSON-RPC on stdin and stdout.
+Add it to your client's MCP config:
+  {"mcpServers":{"pascal":{"command":"pascal","args":["mcp"]}}}
+To allow trading, add "--enable-trading", "--max-order-usd", "50" to args.
+Details: https://github.com/Pascal-Research-Inc/pascal-cli/blob/main/docs/agents.md
+Press Ctrl-C to quit."#;
+
 pub async fn run(
     timeout: Duration,
     enable_trading: bool,
@@ -383,6 +392,9 @@ pub async fn run(
     }
     .with_config(config)
     .with_max_order_usd(max_order_usd);
+    if io::stdin().is_terminal() {
+        eprintln!("{TERMINAL_NOTE}");
+    }
     let service = server
         .serve(rmcp::transport::stdio())
         .await
