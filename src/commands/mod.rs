@@ -16,7 +16,6 @@ use std::time::Duration;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::agent;
 use crate::api::{Client, READ_URL};
 use crate::cli::{
     AccountCommand, AgentCommand, AuthCommand, Cli, Command, MarketCommand, OrderCommand,
@@ -67,7 +66,6 @@ pub enum CommandResult {
     OrderStatus(Box<orders::StatusResult>),
     OrderBatch(Box<orders::BatchResult>),
     Doctor(Box<doctor::DoctorResult>),
-    AgentInstall(Box<agent::InstallResult>),
     OrderBatchPreview(Success<Vec<orders::Preview>>),
     OrderPreview(Success<orders::Preview>),
 }
@@ -136,9 +134,6 @@ async fn run_at(
                 .map(|r| CommandResult::Doctor(Box::new(r)))
         }
         Command::Mcp(_) => Err(CliError::usage("mcp is a stdio service")),
-        Command::Agent(AgentCommand::Install(params)) => {
-            agent::install(params).map(|r| CommandResult::AgentInstall(Box::new(r)))
-        }
         Command::Agent(AgentCommand::Context) => Err(CliError::usage("agent context prints text")),
         Command::Watch(_) => Err(CliError::usage("watch is a streaming service")),
         Command::Market(_) | Command::Account(_) => {

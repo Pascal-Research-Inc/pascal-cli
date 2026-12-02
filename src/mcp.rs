@@ -238,41 +238,27 @@ fn too_large(tool: &Tool, bytes: usize) -> CliError {
     error
 }
 
-/// Documents for agents: the guide, each skill, and the full catalog.
+/// Documents for agents: the guide and the full catalog.
 fn resources() -> Vec<Resource> {
-    let mut resources = vec![
+    vec![
         Resource::new("pascal://context", "context")
             .with_description("The guide for AI agents: units, Yes and No orders, the safe trading loop, and recovery. Read it before trading.")
             .with_mime_type("text/markdown"),
-    ];
-    resources.extend(agent::SKILLS.iter().map(|(name, _)| {
-        Resource::new(format!("pascal://skills/{name}"), format!("{name} skill"))
-            .with_description(format!(
-                "The {name} skill, as installed by pascal agent install."
-            ))
-            .with_mime_type("text/markdown")
-    }));
-    resources.push(
         Resource::new("pascal://schema", "schema")
             .with_description("Every operation's input and output JSON Schemas; tool definitions omit output schemas.")
             .with_mime_type("application/json"),
-    );
-    resources
+    ]
 }
 
 fn read(uri: &str) -> Option<(String, &'static str)> {
-    if uri == "pascal://context" {
-        return Some((agent::CONTEXT.into(), "text/markdown"));
+    match uri {
+        "pascal://context" => Some((agent::CONTEXT.into(), "text/markdown")),
+        "pascal://schema" => {
+            let catalog = schema::run(&SchemaParams { command: vec![] }).ok()?.data;
+            Some((serde_json::to_string(&catalog).ok()?, "application/json"))
+        }
+        _ => None,
     }
-    if uri == "pascal://schema" {
-        let catalog = schema::run(&SchemaParams { command: vec![] }).ok()?.data;
-        return Some((serde_json::to_string(&catalog).ok()?, "application/json"));
-    }
-    let name = uri.strip_prefix("pascal://skills/")?;
-    agent::SKILLS
-        .iter()
-        .find(|(skill, _)| *skill == name)
-        .map(|(_, text)| ((*text).into(), "text/markdown"))
 }
 
 fn is_order_write(command: &str) -> bool {

@@ -127,7 +127,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 40] {
+fn definitions() -> [Definition; 39] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -172,11 +172,6 @@ fn definitions() -> [Definition; 40] {
             true,
         ),
         Definition::new::<DoctorParams, doctor::DoctorResult>(&["doctor"], true),
-        Definition::new::<crate::agent::InstallParams, crate::agent::InstallResult>(
-            &["agent", "install"],
-            false,
-        )
-        .mutating(),
         Definition::new::<EmptyParams, VersionResult>(&["version"], false),
         Definition::new::<ConfigureParams, IdentityResult>(&["auth", "configure"], false)
             .mutating(),

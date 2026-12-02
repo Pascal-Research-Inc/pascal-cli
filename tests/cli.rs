@@ -197,10 +197,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
             );
         }
         assert_eq!(command["streaming"], name.starts_with("watch "));
-        assert_eq!(
-            command["read_only"],
-            !trading && !matches!(name, "auth configure" | "agent install")
-        );
+        assert_eq!(command["read_only"], !trading && name != "auth configure");
         assert_eq!(command["auth_required"], trading || name == "auth status");
     }
     let own = commands

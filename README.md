@@ -3,7 +3,7 @@
 Trade on [Pascal](https://pascal.trade), the prediction market exchange, from your
 terminal or your AI agent. `pascal` reads markets and accounts, and places and
 cancels orders with a trading key. It prints JSON for scripts, includes an MCP
-server, and installs skills for Claude Code and Codex.
+server, and has a built-in guide for AI agents.
 
 ## Install
 
@@ -20,6 +20,16 @@ with Rust 1.97 or later instead:
 
 ```sh
 cargo install --locked --git https://github.com/Pascal-Research-Inc/pascal-cli.git
+```
+
+Or have your AI agent install and set it up. Paste this into Claude Code, Codex, or
+another coding agent:
+
+```text
+Set up the Pascal CLI from https://github.com/Pascal-Research-Inc/pascal-cli.
+Follow its README to install it, then run `pascal agent context` and follow
+that guide, starting with `pascal doctor`. Don't ask for my trading private
+key: tell me the command to run in my own terminal.
 ```
 
 Market data needs no setup. Try `pascal market list`.
@@ -64,11 +74,16 @@ every order asks for confirmation; scripts pass `--yes`.
 
 ## For AI agents
 
-Install the skills so Claude Code or Codex finds and uses the CLI on its own:
+Coding agents such as Claude Code and Codex run the CLI directly. Its guide covers
+what they need: units, Yes and No orders, the safe trading loop, and recovery.
 
 ```sh
-pascal agent install --target claude   # or codex; add --scope project for one repository
+pascal agent context
 ```
+
+An agent uses `pascal` only when it knows the CLI is there. To have it do so in
+every session, add a line like this to your CLAUDE.md or AGENTS.md: "For Pascal
+markets and trading, use the `pascal` CLI and read `pascal agent context` first."
 
 Or connect any MCP client. With no extra flags, this server exposes reads only
 (markets, accounts, history, and order status):
@@ -86,8 +101,7 @@ or remove it:
 {"mcpServers":{"pascal":{"command":"pascal","args":["mcp","--enable-trading","--max-order-usd","50"]}}}
 ```
 
-`pascal agent context` prints the guide agents follow: units, Yes and No orders, the
-safe trading loop, and recovery. More in [docs/agents.md](docs/agents.md).
+More in [docs/agents.md](docs/agents.md).
 
 ## Trading with the Pascal MCP
 
@@ -141,5 +155,5 @@ When piped, or with `-o json`, every command prints one JSON response:
 
 - [Commands](docs/commands.md): markets, accounts, history, streaming, and output
 - [Trading](docs/trading.md): credentials, orders, batches, limits, and recovery
-- [AI agents](docs/agents.md): skills, MCP tools and resources, and the agent guide
+- [AI agents](docs/agents.md): the agent guide, and MCP tools and resources
 - [Development](docs/development.md): building, testing, and releasing

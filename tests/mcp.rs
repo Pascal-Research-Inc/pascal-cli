@@ -162,7 +162,7 @@ fn trading_tools_require_startup_opt_in_and_reject_another_owner_locally() {
 }
 
 #[test]
-fn stdio_serves_the_guide_skills_and_schema_as_resources() {
+fn stdio_serves_the_guide_and_schema_as_resources() {
     let mut session = Session::start(&[]);
     let hello = session.request(1,"initialize",json!({
         "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"test","version":"1"}
@@ -180,29 +180,19 @@ fn stdio_serves_the_guide_skills_and_schema_as_resources() {
         .iter()
         .map(|r| r["uri"].as_str().expect("uri").to_owned())
         .collect();
-    assert_eq!(
-        uris,
-        [
-            "pascal://context",
-            "pascal://skills/pascal",
-            "pascal://skills/pascal-setup",
-            "pascal://schema"
-        ]
-    );
+    assert_eq!(uris, ["pascal://context", "pascal://schema"]);
     let read = |session: &mut Session, id: u32, uri: &str| {
         session.request(id, "resources/read", json!({"uri": uri}))["result"]["contents"][0].clone()
     };
     let context = read(&mut session, 3, "pascal://context");
     assert_eq!(context["text"], pascal_cli::agent::CONTEXT);
     assert_eq!(context["mimeType"], "text/markdown");
-    let skill = read(&mut session, 4, "pascal://skills/pascal-setup");
-    assert_eq!(skill["text"], pascal_cli::agent::SKILLS[1].1);
-    let schema = read(&mut session, 5, "pascal://schema");
+    let schema = read(&mut session, 4, "pascal://schema");
     assert_eq!(schema["mimeType"], "application/json");
     let catalog: Value =
         serde_json::from_str(schema["text"].as_str().expect("text")).expect("JSON");
     assert!(catalog["commands"].as_array().expect("commands").len() > 30);
-    let missing = session.request(6, "resources/read", json!({"uri": "pascal://nothing"}));
+    let missing = session.request(5, "resources/read", json!({"uri": "pascal://nothing"}));
     assert!(missing["error"].is_object());
 }
 

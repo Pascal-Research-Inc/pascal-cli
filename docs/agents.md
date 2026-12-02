@@ -1,8 +1,8 @@
 # AI agents
 
-`pascal` is built to be driven by agents. There are three ways in: skills for
-coding agents that run commands, an MCP server for any MCP client, and an agent
-guide that both point to.
+`pascal` is built to be driven by agents. Coding agents that run commands use the
+CLI directly, and any MCP client can use its MCP server. Both get the same agent
+guide.
 
 ## The agent guide
 
@@ -15,21 +15,19 @@ safe trading loop (doctor, find the market, preview, confirm with the human,
 submit, check), recovery, and streaming. It is built into the binary, so it always
 matches the installed version. MCP serves it as the `pascal://context` resource.
 
-## Skills for Claude Code and Codex
+## Coding agents
 
-```sh
-pascal agent install --target claude                 # ~/.claude/skills
-pascal agent install --target codex                  # ~/.agents/skills
-pascal agent install --target codex --scope project  # .agents/skills in this folder
+Claude Code, Codex, and other agents that run commands use the CLI directly. To
+install and set it up, paste the prompt from the [README](../README.md#install) into
+the agent. It installs the CLI, reads the guide, and runs `pascal doctor`. You
+configure the trading key yourself, in your own terminal.
+
+An agent uses `pascal` only when it knows the CLI is there. To have it do so in
+every session, add a line like this to your CLAUDE.md or AGENTS.md:
+
+```text
+For Pascal markets and trading, use the `pascal` CLI and read `pascal agent context` first.
 ```
-
-This installs two skills, which the agent loads on its own when a request matches:
-
-- `pascal`: reading markets and accounts, and trading.
-- `pascal-setup`: installing, configuring a trading key, and checking readiness.
-
-Run it again after upgrading the CLI. It updates copies it installed, keeps files
-you have edited unless you pass `--force`, and reports what it did for each skill.
 
 ## MCP
 
@@ -70,9 +68,8 @@ prompts for tool calls.
   rule for unknown outcomes.
 - **Tool descriptions** from each command's full `--help`, which explains details
   agents tend to get wrong, such as No prices.
-- **Resources:** `pascal://context` (the guide), `pascal://skills/pascal` and
-  `pascal://skills/pascal-setup`, and `pascal://schema` (every input and output
-  schema; tool definitions leave output schemas out to stay small).
+- **Resources:** `pascal://context` (the guide) and `pascal://schema` (every input
+  and output schema; tool definitions leave output schemas out to stay small).
 - **A size cap:** a result over 100 KB, about 25,000 tokens, fails with
   `RESULT_TOO_LARGE`, and its `hint` names the inputs that narrow it, such as
   `limit` or `symbol`.

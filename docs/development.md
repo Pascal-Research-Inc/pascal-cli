@@ -31,7 +31,7 @@ local mocks; they never need production access or real keys.
 | `src/output.rs`, `src/output/` | Tables and JSON output |
 | `src/mcp.rs` | The MCP server |
 | `src/watch/` | WebSocket streams |
-| `agent/` | The agent guide and skills built into the binary |
+| `agent/` | The agent guide built into the binary |
 
 ## Changes
 
@@ -42,7 +42,7 @@ local mocks; they never need production access or real keys.
   [public API reference](https://docs.pascal.trade/llms/api.txt), refresh the
   examples in `tests/fixtures/`, and run `just ci`. New API fields need no change;
   they pass through to JSON output.
-- **Agent docs:** `agent/context.md` and `agent/skills/` are tested so every
+- **Docs:** `agent/context.md`, the README, and `docs/` are tested so every
   command, flag, tool, and code they name exists.
 
 ## Releases

@@ -64,7 +64,9 @@ command; the public API docs are at https://docs.pascal.trade/llms.txt.
 
 1. `pascal doctor -o json`. Submit orders only when `data.ready` is true; each
    failed check has a `remedy`. Reads and `--dry-run` previews work either way, so
-   you can still find markets and show the human a preview.
+   you can still find markets and show the human a preview. The human configures
+   the trading key with `pascal auth configure` in their own terminal. Never ask
+   for, read, or handle the private key, and never change the CLI's configuration.
 2. Find the market: `pascal market event EVENT` lists every market in an event,
    `pascal market search QUERY` searches live markets (add `--status all` to
    include resolved ones), and `pascal market get SYMBOL` returns one market. A

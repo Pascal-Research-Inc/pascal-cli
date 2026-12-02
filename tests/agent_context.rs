@@ -1,17 +1,12 @@
-//! The agent guide, skills, README, and docs name only commands, flags, tools, and
-//! codes that exist, so they cannot drift from the CLI they describe.
+//! The agent guide, README, and docs name only commands, flags, tools, and codes
+//! that exist, so they cannot drift from the CLI they describe.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
 use clap::CommandFactory;
-use pascal_cli::{
-    agent::{CONTEXT, SKILLS},
-    cli::Cli,
-    commands::schema,
-    params::SchemaParams,
-};
+use pascal_cli::{agent::CONTEXT, cli::Cli, commands::schema, params::SchemaParams};
 
 /// Public API error codes the guide names that the CLI only passes through.
 const API_CODES: [&str; 2] = ["INVALID_PRICE", "RESTING_ORDER_LIMIT_EXCEEDED"];
@@ -89,7 +84,6 @@ fn every_command_flag_tool_and_code_in_the_docs_exists() {
     .collect();
 
     let documents = std::iter::once(("context", CONTEXT))
-        .chain(SKILLS)
         .chain(pages.iter().map(|(path, text)| (*path, text.as_str())));
     for (document, text) in documents {
         let mut checked = 0;
@@ -97,7 +91,7 @@ fn every_command_flag_tool_and_code_in_the_docs_exists() {
         for line in spans(text).into_iter().flat_map(str::lines) {
             let words: Vec<&str> = line.split_whitespace().collect();
             // Commands for other programs, such as cargo or curl, are not checked.
-            let other = ["cargo", "curl", "git", "just", "export"];
+            let other = ["cargo", "curl", "git", "just", "export", "claude", "codex"];
             if words.first().is_some_and(|first| other.contains(first)) || words.contains(&"|") {
                 continue;
             }
@@ -152,32 +146,5 @@ fn every_command_flag_tool_and_code_in_the_docs_exists() {
         if document != "docs/development.md" {
             assert!(checked > 5, "{document}: its code spans were not found");
         }
-    }
-}
-
-#[test]
-fn skills_have_valid_front_matter() {
-    for (name, text) in SKILLS {
-        let front = text
-            .strip_prefix("---\n")
-            .and_then(|rest| rest.split_once("\n---\n"))
-            .map(|(front, _)| front)
-            .unwrap_or_else(|| panic!("{name}: no front matter"));
-        let field = |key: &str| {
-            front
-                .lines()
-                .find_map(|line| line.strip_prefix(&format!("{key}: ")))
-                .unwrap_or_else(|| panic!("{name}: no {key}"))
-        };
-        // The Agent Skills format: a lowercase name matching the folder, and a
-        // description of at most 1,024 characters that says when to use the skill.
-        assert_eq!(field("name"), name);
-        assert!(name.len() <= 64 && name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'));
-        let description = field("description");
-        assert!(
-            !description.is_empty() && description.len() <= 1024,
-            "{name}"
-        );
-        assert!(description.contains("Use "), "{name}: say when to use it");
     }
 }
