@@ -216,7 +216,7 @@ async fn problems_come_with_fixes_and_only_failures_block_trading() {
         key["remedy"]
             .as_str()
             .expect("remedy")
-            .contains("pascal auth check")
+            .contains("pascal auth configure")
     );
 }
 
@@ -303,7 +303,7 @@ fn errors_with_one_known_fix_carry_a_hint() {
     for (code, phrase) in [
         ("CLIENT_TS_EXPIRED", "time sync"),
         ("CLIENT_TS_TOO_FAR_IN_FUTURE", "time sync"),
-        ("UNAUTHORIZED", "pascal auth check"),
+        ("UNAUTHORIZED", "pascal doctor"),
         ("TRADING_KEY_EXPIRED", "renew a trading key"),
         ("INSUFFICIENT_COLLATERAL", "pascal account get"),
     ] {

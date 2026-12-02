@@ -6,7 +6,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{IdentityResult, VersionResult, accounts, auth, doctor, markets, orders};
+use super::{IdentityResult, VersionResult, accounts, doctor, markets, orders};
 use crate::cli::{Cli, GlobalArgs};
 use crate::credentials::ConfigureParams;
 use crate::error::{Category, CliError};
@@ -127,7 +127,7 @@ impl<T: JsonSchema> ResponseData for Success<T> {
 
 // Result aliases are shared with the dispatcher. Coverage tests compare this list
 // against clap leaves, so a new public command cannot silently lack a contract.
-fn definitions() -> [Definition; 41] {
+fn definitions() -> [Definition; 40] {
     [
         Definition::new::<MarketListParams, markets::ListResult>(&["market", "list"], true),
         Definition::new::<MarketGetParams, markets::GetResult>(&["market", "get"], true),
@@ -181,7 +181,6 @@ fn definitions() -> [Definition; 41] {
         Definition::new::<ConfigureParams, IdentityResult>(&["auth", "configure"], false)
             .mutating(),
         Definition::new::<EmptyParams, IdentityResult>(&["auth", "status"], false).authenticated(),
-        Definition::new::<EmptyParams, auth::CheckResult>(&["auth", "check"], true).authenticated(),
         Definition::new::<OutcomeParams, orders::PlaceResult>(&["order", "buy"], true)
             .mutating()
             .authenticated(),

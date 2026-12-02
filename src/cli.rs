@@ -134,10 +134,9 @@ impl Command {
 pub enum AuthCommand {
     /// Store the owner and a trading key read from a hidden prompt or stdin; does not register it
     Configure(ConfigureParams),
-    /// Show the configured owner, derived signer, and credential source without exposing secrets
+    /// Show the configured owner, derived signer, and credential source without exposing secrets;
+    /// offline. `pascal doctor` checks that the key is registered and unexpired.
     Status,
-    /// Verify that the configured trading key is active and unexpired through the public API
-    Check,
 }
 
 #[derive(Debug, Subcommand, Deserialize)]

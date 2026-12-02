@@ -543,13 +543,9 @@ async fn check_preview_place_inspect_and_cancel_form_one_complete_workflow() {
         .await;
     let client = client(&server, Duration::from_secs(1));
     let credentials = credentials();
-    commands::execute(
-        &client,
-        &mut Command::Auth(pascal_cli::cli::AuthCommand::Check),
-        Some(&credentials),
-    )
-    .await
-    .expect("registered key");
+    commands::auth::check(&client, &credentials)
+        .await
+        .expect("registered key");
     let mut cli = Cli::try_parse_from([
         "pascal",
         "order",

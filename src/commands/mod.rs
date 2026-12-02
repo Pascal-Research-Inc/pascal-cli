@@ -69,7 +69,6 @@ pub enum CommandResult {
     Doctor(Box<doctor::DoctorResult>),
     AgentInstall(Box<agent::InstallResult>),
     OrderBatchPreview(Success<Vec<orders::Preview>>),
-    AuthCheck(Box<auth::CheckResult>),
     OrderPreview(Success<orders::Preview>),
 }
 
@@ -118,14 +117,6 @@ async fn run_at(
             let identity = match command {
                 AuthCommand::Configure(params) => credentials::configure(params, config)?,
                 AuthCommand::Status => Credentials::load(config)?.identity(),
-                AuthCommand::Check => {
-                    return execute(
-                        &client()?,
-                        &mut cli.command,
-                        Some(&Credentials::load(config)?),
-                    )
-                    .await;
-                }
             };
             Ok(CommandResult::Identity(Success::new(identity)))
         }
@@ -334,13 +325,6 @@ pub async fn execute(
             let credentials =
                 credentials.ok_or_else(|| CliError::usage("trading is not enabled"))?;
             orders::execute(client, credentials, command).await
-        }
-        Command::Auth(AuthCommand::Check) => {
-            let credentials = credentials
-                .ok_or_else(|| CliError::usage("auth check requires configured credentials"))?;
-            auth::check(client, credentials)
-                .await
-                .map(|result| CommandResult::AuthCheck(Box::new(result)))
         }
         Command::Schema(_)
         | Command::Version

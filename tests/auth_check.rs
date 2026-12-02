@@ -1,13 +1,12 @@
-//! Public registration checks use documentation fixtures and local mock responses.
+//! The trading-key registration check behind `pascal doctor`, using documentation
+//! fixtures and local mock responses.
 
 use std::time::Duration;
 
 use pascal_cli::{
     api::Client,
-    commands::{auth, schema},
+    commands::auth,
     credentials::{Credentials, Source},
-    output::{self, OutputFormat},
-    params::SchemaParams,
 };
 use serde_json::{Value, json};
 use wiremock::{
@@ -21,14 +20,6 @@ const OWNER: &str = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 async fn configured_key_must_be_active_unexpired_and_well_formed() {
     let fixtures: Value =
         serde_json::from_str(include_str!("fixtures/reads.json")).expect("examples");
-    let catalog = schema::run(&SchemaParams { command: vec![] }).expect("catalog");
-    let output_schema = &catalog
-        .data
-        .commands
-        .iter()
-        .find(|c| c.command == "auth check")
-        .expect("check")
-        .output;
     for (expiration, present, expected) in [
         ("4102444800000", true, None),
         ("1", true, Some("TRADING_KEY_EXPIRED")),
@@ -59,22 +50,6 @@ async fn configured_key_must_be_active_unexpired_and_well_formed() {
                 assert_eq!(value["data"]["owner"], OWNER);
                 assert_eq!(value["data"]["key"], payload["data"][0]);
                 assert_eq!(value["meta"]["seq"], payload["seq"]);
-                jsonschema::validator_for(output_schema)
-                    .expect("data schema")
-                    .validate(&value["data"])
-                    .expect("data conforms");
-                let mut human = Vec::new();
-                output::write_success(
-                    &mut human,
-                    &pascal_cli::commands::CommandResult::AuthCheck(Box::new(result)),
-                    OutputFormat::Table,
-                )
-                .expect("table");
-                assert!(
-                    String::from_utf8(human)
-                        .expect("UTF8")
-                        .contains("api-doc-key")
-                );
             }
             Err(error) => assert_eq!(Some(error.code.as_str()), expected),
         }

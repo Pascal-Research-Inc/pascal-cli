@@ -93,7 +93,7 @@ fn hint(code: &str) -> Option<&'static str> {
             "This machine's clock differs from Pascal's; enable automatic time sync. `pascal doctor` measures the offset."
         }
         "UNAUTHORIZED" | "TRADING_KEY_INACTIVE" | "TRADING_KEY_EXPIRED" => {
-            "Check the key with `pascal auth check`. Create or renew a trading key in the Pascal web app, then run `pascal auth configure`."
+            "Create or renew a trading key in the Pascal web app, then run `pascal auth configure` and `pascal doctor`."
         }
         "INSUFFICIENT_COLLATERAL" => {
             "`pascal account get` shows free collateral; deposit USDC in the Pascal web app to add more."

@@ -201,10 +201,7 @@ fn schema_covers_every_public_command_with_valid_standalone_schemas() {
             command["read_only"],
             !trading && !matches!(name, "auth configure" | "agent install")
         );
-        assert_eq!(
-            command["auth_required"],
-            trading || matches!(name, "auth status" | "auth check")
-        );
+        assert_eq!(command["auth_required"], trading || name == "auth status");
     }
     let own = commands
         .iter()

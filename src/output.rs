@@ -83,12 +83,6 @@ pub fn write_success(
                         .into(),
                     ),
                 ]),
-                CommandResult::AuthCheck(r) => details(&[
-                    ("Owner", r.data.owner.to_string()),
-                    ("Signer", r.data.key.typed.trading_key.clone()),
-                    ("Name", r.data.key.typed.name.clone()),
-                    ("Expires (UTC)", utc(&r.data.key.typed.expiration_ts_ms)),
-                ]),
                 CommandResult::OrderPreview(r) => {
                     serde_json::to_string_pretty(&r.data).map_err(io::Error::other)? + "\n"
                 }

@@ -31,8 +31,10 @@ Work through these steps in order and stop at the first one that needs the human
    ```
 
    Alternatively the human sets `PASCAL_OWNER_PUBLIC_KEY` and
-   `PASCAL_TRADING_PRIVATE_KEY` in the environment. Then confirm with
-   `pascal auth check -o json`. A key expiring soon is renewed in the web app.
+   `PASCAL_TRADING_PRIVATE_KEY` in the environment. Then run
+   `pascal doctor -o json` again: the `trading_key` check confirms the key is
+   registered and warns when it expires within 7 days. Keys are renewed in the
+   web app.
 
 4. **Clock.** A failed `api_clock` check means this machine's clock is off.
    Signed orders expire after 5 seconds, so the human must enable automatic time

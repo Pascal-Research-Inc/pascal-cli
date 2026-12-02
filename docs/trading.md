@@ -11,7 +11,7 @@ Create a key in the Pascal web app under **Trading Keys > Create Key**, then:
 pascal auth configure --owner YOUR_ACCOUNT_PUBLIC_KEY   # hidden prompt for the private key
 pascal auth configure --owner YOUR_ACCOUNT_PUBLIC_KEY < key.txt   # or from stdin
 pascal auth status    # owner, signer, and where they came from; offline
-pascal auth check     # is the key registered and unexpired?
+pascal doctor         # is the key registered and unexpired, and is everything else ready?
 ```
 
 - The private key may be base58, 64-character hex, or a Solana JSON byte array. It
