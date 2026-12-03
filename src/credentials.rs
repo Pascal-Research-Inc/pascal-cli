@@ -190,9 +190,37 @@ fn config_path(path: Option<&Path>) -> Result<PathBuf, CliError> {
     Ok(root.join("pascal/config.json"))
 }
 
+const LOGO: &str = "
+  ██████╗  █████╗ ███████╗ ██████╗ █████╗ ██╗
+  ██╔══██╗██╔══██╗██╔════╝██╔════╝██╔══██╗██║
+  ██████╔╝███████║███████╗██║     ███████║██║
+  ██╔═══╝ ██╔══██║╚════██║██║     ██╔══██║██║
+  ██║     ██║  ██║███████║╚██████╗██║  ██║███████╗
+  ╚═╝     ╚═╝  ╚═╝╚══════╝ ╚═════╝╚═╝  ╚═╝╚══════╝";
+
+/// Shown on stderr before the hidden prompt, so only a person at a terminal sees
+/// it. The logo is Pascal orange (#D35340) unless NO_COLOR is set, approximated
+/// by the nearest 256-color shade where the terminal lacks 24-bit color.
+fn banner() -> String {
+    let plain = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+    let truecolor = matches!(
+        std::env::var("COLORTERM").as_deref(),
+        Ok("truecolor" | "24bit")
+    );
+    let logo = match (plain, truecolor) {
+        (true, _) => LOGO.to_owned(),
+        (false, true) => format!("\x1b[1;38;2;211;83;64m{LOGO}\x1b[0m"),
+        (false, false) => format!("\x1b[1;38;5;167m{LOGO}\x1b[0m"),
+    };
+    format!("{logo}\n\n  Trade on Pascal from your terminal, or let your agent do it.\n")
+}
+
 /// Reads the trading-key secret from a hidden prompt or piped stdin, never from argv.
 pub fn configure(params: &ConfigureParams, config: Option<&Path>) -> Result<Identity, CliError> {
     let secret = Zeroizing::new(if std::io::stdin().is_terminal() {
+        if std::io::stderr().is_terminal() {
+            eprintln!("{}", banner());
+        }
         rpassword::prompt_password("Trading key private key: ")
             .map_err(|_| invalid("cannot read trading key"))?
     } else {
