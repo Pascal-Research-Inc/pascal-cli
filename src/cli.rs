@@ -168,8 +168,8 @@ pub enum OrderGroup {
     ///
     /// Items use their command's input, such as {"buy": {...}}; a batch holds only buy,
     /// sell, and place items, or only cancel items. Each item succeeds or fails on its own:
-    /// the response is ok with one result per item, and meta.failed counts failures. After
-    /// a partial failure, resend only the failed items.
+    /// the response is ok with one result per item, and meta.failed counts failures.
+    /// Never resend the whole batch. Check each WRITE_OUTCOME_UNKNOWN before trading again.
     #[command(after_help = "Examples:
   pascal order batch --file ladder.json --dry-run
   cat ladder.json | pascal order batch --file - --yes")]

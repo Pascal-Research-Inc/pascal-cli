@@ -337,7 +337,7 @@ async fn geo_restrictions_warn_on_close_only_and_fail_when_order_placement_is_bl
     );
     assert!(region["remedy"].is_string());
 
-    for status in ["withdraw_only", "blocked"] {
+    for status in ["trading_restricted", "withdraw_only", "blocked"] {
         let restricted = serve(Account {
             clock_offset_ms: 0,
             geo_status: status,

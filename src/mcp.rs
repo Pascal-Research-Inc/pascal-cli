@@ -27,8 +27,7 @@ use crate::params::SchemaParams;
 use crate::params::orders::UsdAmount;
 use crate::response::Failure;
 
-/// A successful result larger than this, in bytes of JSON, becomes RESULT_TOO_LARGE so
-/// one call cannot flood the agent's context. It is about 25,000 tokens.
+/// Cap reads at about 25,000 tokens. A write may already have executed, so keep its receipt.
 const MAX_RESULT_BYTES: usize = 100_000;
 /// Inputs that shrink a result, suggested when one is too large.
 const NARROWING: [&str; 6] = [
@@ -129,16 +128,22 @@ impl Server {
             .ok_or_else(|| ErrorData::invalid_params(format!("Unknown tool: {name}"), None))?;
         let started = Instant::now();
         let logged = Value::Object(arguments.clone());
-        let error = match self.run(command, arguments).await.map(serde_json::to_value) {
-            Ok(Ok(value)) => {
+        let error = match self.run(command, arguments).await {
+            Ok(result) => {
+                let value = serde_json::to_value(&result)
+                    .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+                let write = is_order_write(command);
+                if write && result.exit_code() != 0 {
+                    audit(name, logged, "ITEM_ERROR", started);
+                    return Ok(CallToolResult::structured_error(value));
+                }
                 let bytes = value.to_string().len();
-                if bytes <= MAX_RESULT_BYTES {
+                if write || bytes <= MAX_RESULT_BYTES {
                     audit(name, logged, "ok", started);
                     return Ok(CallToolResult::structured(value));
                 }
                 too_large(tool, bytes)
             }
-            Ok(Err(error)) => return Err(ErrorData::internal_error(error.to_string(), None)),
             Err(error) => error,
         };
         audit(name, logged, &error.code, started);
@@ -281,7 +286,7 @@ impl ServerHandler for Server {
             ),
             None => String::new(),
         };
-        let common = "Prices are USD per contract from 0 to 1, as decimal strings; sizes are whole contracts. Results match the CLI's JSON, including freshness metadata, and snapshots may be cached. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. A result too large for one call fails with RESULT_TOO_LARGE, and its hint names the inputs that narrow it. Output schemas are in the pascal://schema resource.";
+        let common = "Prices are USD per contract from 0 to 1, as decimal strings; sizes are whole contracts. Results match the CLI's JSON, including freshness metadata, and snapshots may be cached. Paginated reads return one page; pass data.next_cursor unchanged as before_cursor. An oversized read fails with RESULT_TOO_LARGE and a hint to narrow it. Output schemas are in the pascal://schema resource.";
         let instructions = match &self.credentials {
             Some(credentials) => format!(
                 "Pascal prediction market tools. Read the pascal://context resource before trading, and call pascal_doctor first. Order tools trade for owner {}, enabled by this server's operator; omitted owners default to it, and an explicit order owner must match it.{limit} Use pascal_order_buy and pascal_order_sell for Yes and No, with the price of the outcome itself. Preview an order with dry_run: true, which signs and sends nothing and needs no acknowledged. Submitting needs acknowledged: true; confirm each order with the human unless the operator allowed you to trade on your own. Each call is logged to the server's stderr. Writes are never retried: after WRITE_OUTCOME_UNKNOWN, call pascal_order_status, or pascal_order_list after a cancel-all, with the arguments in error.details.check_command before any other write; a not_found status does not prove a rejection. {common}",

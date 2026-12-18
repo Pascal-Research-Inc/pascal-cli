@@ -232,6 +232,12 @@ async fn region(client: &Client) -> Check {
                 "close-only region; exposure-increasing orders will be rejected with GEO_RESTRICTED, only reduce-only orders and cancels are allowed".into(),
                 Some("Only submit reduce-only orders (such as `pascal order sell`) or cancels from this region.".into()),
             ),
+            "trading_restricted" => check(
+                "region",
+                Status::Fail,
+                "Trading is restricted in this region (GEO_RESTRICTED).".into(),
+                Some("You can still cancel open orders. You cannot place new orders, even to close a position.".into()),
+            ),
             "withdraw_only" => check(
                 "region",
                 Status::Fail,

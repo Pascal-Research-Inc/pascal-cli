@@ -110,15 +110,11 @@ Other tools:
 - `WRITE_OUTCOME_UNKNOWN` (exit 5) means the order may have reached the exchange.
   Never resend it as is. Run the command in `error.details.check_command`:
   - `open` or `closed` means it arrived.
-  - `not_found` does not prove a rejection. Snapshots can lag by a second, so
-    check again. A write is only accepted within `recv_window_ms` of
-    `client_ts_ms` (both in `error.details`). Once `order status` reports
-    `not_found` from a snapshot whose `meta.state_time_ms` is more than a second
-    past that window, the order never rested or filled and never will, so placing
-    it again cannot duplicate it.
-- A batch or `cancel-all --all-markets` reports each item on its own, and
-  `meta.failed` counts failures. Resend only the failed items, never the whole
-  batch. Items with `WRITE_OUTCOME_UNKNOWN` carry their own `check_command`.
+  - `not_found` is inconclusive. Fill history can lag, and `order status` checks
+    only the newest 500 fills. Never resubmit based on `not_found` alone.
+- For a batch or `cancel-all --all-markets`, MCP sets `isError` when
+  `meta.failed` is nonzero, even with `ok: true`. Never resend the whole batch.
+  Check each `WRITE_OUTCOME_UNKNOWN` using that item's `check_command`.
 - `INSUFFICIENT_COLLATERAL` means free collateral is too low; check
   `pascal account get` and reduce the size.
 
