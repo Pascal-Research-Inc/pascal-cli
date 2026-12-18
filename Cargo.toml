@@ -1,7 +1,8 @@
 [package]
 name = "pascal-cli"
 description = "Command line tool for trading on Pascal"
-version = "0.3.0"
+version = "0.4.0"
+license = "MIT"
 edition = "2024"
 rust-version = "1.97"
 repository = "https://github.com/Pascal-Research-Inc/pascal-cli"
