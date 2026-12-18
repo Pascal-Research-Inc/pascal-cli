@@ -59,10 +59,8 @@ jobs:
           bin_dir="target/$TARGET/release"
           "$bin_dir/pascal" version -o json
           "$bin_dir/pascal" schema > /dev/null
-          python3 .github/third_party_licenses.py "$TARGET" > "$bin_dir/THIRD-PARTY-NOTICES.txt"
           mkdir dist
-          COPYFILE_DISABLE=1 tar -czf "dist/pascal-$TARGET.tar.gz" \
-            LICENSE -C "$bin_dir" pascal THIRD-PARTY-NOTICES.txt
+          COPYFILE_DISABLE=1 tar -czf "dist/pascal-$TARGET.tar.gz" LICENSE -C "$bin_dir" pascal
       - name: Upload archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -97,8 +95,6 @@ jobs:
           sha256sum pascal-*.tar.gz > SHA256SUMS
           cp ../install.sh .
           release_flags=()
-          notes="../.github/releases/$RELEASE_TAG.md"
-          if [[ -f "$notes" ]]; then release_flags+=(--notes-file "$notes"); fi
           if [[ "${RELEASE_TAG%%+*}" == *-* ]]; then release_flags+=(--prerelease); fi
           gh release create "$RELEASE_TAG" pascal-*.tar.gz SHA256SUMS install.sh \
             --verify-tag --title "Pascal $RELEASE_TAG" --generate-notes "${release_flags[@]}"
